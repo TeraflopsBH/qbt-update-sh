@@ -907,7 +907,7 @@ install_qbittorrent_via_dietpi() {
     else
         echo_err "  qBittorrent is missing. DietPi will install software ID 46."
     fi
-    echo_err "  Command: /boot/dietpi/dietpi-software $command_name 46"
+    echo_err "  Command: /boot/dietpi/dietpi-software $command_name qbittorrent"
     echo_err "  The updater will not download or replace a static binary in this step."
     echo_err "${YELLOW}----------------------------------------------------------------------${NC}"
 
@@ -917,7 +917,7 @@ install_qbittorrent_via_dietpi() {
     fi
 
     echo_err "${MSG_IG}Running DietPi qBittorrent $command_name...${NC}"
-    if ! /boot/dietpi/dietpi-software "$command_name" 46; then
+    if ! /boot/dietpi/dietpi-software "$command_name" qbittorrent; then
         echo_err "${MSG_WR}DietPi reported an installation/repair failure. No updater binary replacement was attempted. Review the DietPi output before rerunning.${NC}"
         exit 1
     fi
@@ -1389,7 +1389,7 @@ uninstall_qbittorrent() {
     echo_err "${DB_RED}                         UNINSTALL CONFIRMATION                         ${NC}"
     echo_err "${YELLOW}======================================================================${NC}"
     echo_err
-    echo_err "  Operation : dietpi-software uninstall 46"
+    echo_err "  Operation : dietpi-software uninstall qbittorrent"
     echo_err "  Service   : $QBT_SERVICE"
     if [[ "$was_active" -eq 1 ]]; then
         echo_err "  State     : currently active; it will be stopped before uninstall."
@@ -1448,7 +1448,7 @@ uninstall_qbittorrent() {
 
     echo_err
     echo_err "${MSG_IG}Running DietPi software uninstall for qBittorrent (ID 46)...${NC}"
-    if ! /boot/dietpi/dietpi-software uninstall 46; then
+    if ! /boot/dietpi/dietpi-software uninstall qbittorrent; then
         echo_err "${MSG_WR}DietPi reported an uninstall failure. The installation may be partially removed; inspect DietPi output before retrying.${NC}"
         if [[ "$was_active" -eq 1 && -x "$BIN_PATH" ]] && systemctl cat "$QBT_SERVICE" >/dev/null 2>&1; then
             systemctl start "$QBT_SERVICE" >/dev/null 2>&1 || true
