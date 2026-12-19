@@ -10,15 +10,15 @@ A Bash updater for `qbittorrent-nox` on DietPi. It downloads the static executab
 
 On launch, the script verifies root privileges and checks for the DietPi marker. It reads DietPi's machine-readable software list and checks the qBittorrent executable and systemd service before offering any update:
 
-- If both the executable and service are missing, the menu offers **Install qBittorrent through DietPi** and **Exit** only. It does not offer Update yet.
-- If only one component is present, the menu offers a DietPi repair/reinstall action and Exit. Updating stays disabled until both components are detected.
+- If both the executable and service are missing, the menu offers **Install qBittorrent through DietPi**, optional backup-purge actions when saved artifacts exist (see [Post-uninstall backup purging](#post-uninstall-backup-purging)), and **Exit**. It does not offer Update yet.
+- If only one component is present, the menu offers a DietPi repair/reinstall action, optional backup-purge actions when saved artifacts exist, and **Exit**. Updating stays disabled until both components are detected.
 - After installation/repair succeeds, the script returns to the main menu. The user must explicitly choose Update as a separate operation.
 - When both components exist, the menu offers **Update qBittorrent**, **Restore a previous backup** when DietPi confirms qBittorrent is installed and backups exist, **Uninstall qBittorrent through DietPi** when qBittorrent is installed, and **Exit**.
 - If DietPi marks qBittorrent installed but both executable and service are missing, the repair action uses `dietpi-software reinstall qbittorrent`; otherwise it uses `dietpi-software install qbittorrent`.
 
 The menu shows the installed qBittorrent version, service status, DietPi software state, and number of local executable backups. If DietPi cannot verify the software state, restore and uninstall are disabled rather than guessing from leftover files.
 
-All user cancellations return to the main menu without applying the cancelled action. This includes declining install/repair, declining dependency installation, cancelling restore/uninstall confirmations, cancelling update confirmation, and cancelling architecture or libtorrent selection. The only normal way to end the session is to choose Exit. After an operation completes, the main menu is shown again.
+All user cancellations return to the main menu without applying the cancelled action. This includes declining install/repair, declining dependency installation, cancelling restore/uninstall/purge confirmations, cancelling update confirmation, and cancelling architecture or libtorrent selection. Invalid confirmation entries warn and re-prompt rather than exiting; the only normal way to end the session is to choose Exit. After an operation completes, the main menu is shown again.
 
 ### Update workflow
 
@@ -26,7 +26,7 @@ All user cancellations return to the main menu without applying the cancelled ac
 2. Checks the helper commands required for updating. If commands are missing, it lists the commands and APT packages, explains the operations, and asks permission before running `apt-get update` and installing packages with `--no-install-recommends --no-upgrade`. APT and `systemctl` must already be available.
 3. The main menu offers Update only when both `/usr/bin/qbittorrent-nox` and `qbittorrent.service` exist. If both are missing, it asks permission to install qBittorrent via DietPi first; if only one exists, it offers a DietPi repair/reinstall action. After the install/repair succeeds, it returns to the menu and waits for a separate Update selection.
 4. Verifies that the service's `ExecStart` references the target executable, checks HTTPS access to GitHub, and fetches and validates the release metadata.
-5. Displays installed and latest qBittorrent versions, then asks you to select the architecture and libtorrent 2.0 or 1.2.
+5. Displays installed and latest qBittorrent versions, then asks you to select the architecture and libtorrent **2.1** (default), **2.0**, or **1.2**.
 6. Shows a final confirmation screen. It waits for approval before downloading or changing the executable.
 7. Downloads the selected asset and validates that it is non-empty, an ELF executable for the selected architecture, runnable for its `--version` self-test, and reports the expected qBittorrent version.
 8. Stages the candidate in `/usr/bin` and creates a timestamped backup of the current executable. It then stops qBittorrent and saves the current `qBittorrent.conf` under `/var/backups/qbt-update-sh/` using the same backup identifier, pairing the config snapshot with that executable version.
@@ -49,12 +49,19 @@ Restoring an executable and its configuration does not roll back downloaded file
 
 ### Uninstall workflow
 
-1. Offered only when DietPi confirms qBittorrent qBittorrent is installed.
+1. Offered only when DietPi confirms qBittorrent is installed.
 2. Shows a confirmation screen and asks permission before running `/boot/dietpi/dietpi-software uninstall qbittorrent`.
 3. Stops the service when it is active and saves a private copy of `qBittorrent.conf` first if the service profile can be identified.
 4. Leaves the updater's timestamped executable backups untouched and checks DietPi's reported software state after uninstall.
 
 The uninstall action deliberately delegates software removal to DietPi rather than manually deleting package files or service definitions. The configuration snapshot protects settings such as the WebUI username, password hash and port, but it does not include downloaded payloads or the complete torrent session state. DietPi may remove qBittorrent's user/profile data as part of its own uninstall process.
+
+### Post-uninstall backup purging
+
+When qBittorrent is absent or incomplete (for example, after uninstalling), the menu can offer backup-purge actions alongside the DietPi install/repair option:
+
+- **Purge saved config backups:** Shown when `qBittorrent.conf.*.bak` snapshots exist in `/var/backups/qbt-update-sh/`. Displays the count and total size, verifies the directory is not a symlink, asks for confirmation, removes the config snapshots, and removes `/var/backups/qbt-update-sh/` if empty while keeping `/usr/bin/qbittorrent-nox.*.bak` files.
+- **Purge config + binary backups:** Shown only when both config snapshots and `/usr/bin/qbittorrent-nox.*.bak` files exist. Runs the config backup purge confirmation first and then the binary backup purge confirmation separately so executable rollback binaries are not removed by accident.
 
 The updater does not publish releases or change release assets. The binary-update workflow does not intentionally modify existing qBittorrent settings. If qBittorrent was absent, the separately approved DietPi installation may create its initial configuration.
 
@@ -105,6 +112,7 @@ sudo bash qbtupd.sh
 - When an executable is present, restore creates a safety backup of it. If the executable is missing, a failed restore attempts to return the target to that absent state.
 - Restore retains the chosen source backup and any safety backups. It does not run the executable-backup cleanup menu.
 - The uninstall menu action runs `dietpi-software uninstall qbittorrent` only after explicit confirmation, preserves a private qBittorrent configuration copy when one can be identified, and leaves updater executable backups untouched.
+- Post-uninstall backup purges require explicit confirmation and warn before deleting saved configs or rollback binaries; if you use the combined purge option, note that the first confirmation banner currently still labels binaries as untouched even though a separate binary-purge confirmation follows.
 - After a successful update, the current update's backup is never removed by the cleanup menu. The options only manage older backups.
 - If the service does not start after an update, inspect logs with `journalctl -u qbittorrent.service`.
 - Automatic rollback is best-effort. If the service was active before the update, the script attempts to restart it after rollback; if it was inactive, the script leaves it stopped.
@@ -112,7 +120,7 @@ sudo bash qbtupd.sh
 
 ## Testing status
 
-The script changes should be checked with `bash -n qbtupd.sh`, the piped-execution/sourcing regression test, ShellCheck, `tests/test_dietpi_software_state.sh`, `tests/test_menu_cancellation.sh`, and `tests/test_status_formatting.sh`, which verifies that INFO, OK, WARN, and FAIL badges have consistent fixed-width labels. Then test in a disposable DietPi environment before using them on a live installation. In particular, test install-first routing, successful DietPi install/reinstall, HTTP failures, malformed metadata, wrong-architecture downloads, paired-config restore, legacy backups without paired configs, configuration changes after restore, config-recovery fallback, the DietPi uninstall command, and service-start failure. Do not assume a successful shell syntax check proves the updater works on every DietPi version.
+The script changes should be checked with `bash -n qbtupd.sh`, the piped-execution/sourcing regression test, ShellCheck, `tests/test_dietpi_software_state.sh`, `tests/test_menu_cancellation.sh`, and `tests/test_status_formatting.sh`, which verifies that INFO, OK, WARN, and FAIL badges have consistent fixed-width labels. Then test in a disposable DietPi environment before using them on a live installation. In particular, test install-first routing, successful DietPi install/reinstall, HTTP failures, malformed metadata, wrong-architecture downloads, paired-config restore, legacy backups without paired configs, configuration changes after restore, config-recovery fallback, the DietPi uninstall command, post-uninstall config/binary purge flows (including invalid confirmation inputs), and service-start failure. Do not assume a successful shell syntax check proves the updater works on every DietPi version.
 
 ## Upstream project
 
