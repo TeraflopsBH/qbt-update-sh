@@ -13,8 +13,8 @@ On launch, the script verifies root privileges and checks for the DietPi marker.
 - If both the executable and service are missing, the menu offers **Install qBittorrent through DietPi** and **Exit** only. It does not offer Update yet.
 - If only one component is present, the menu offers a DietPi repair/reinstall action and Exit. Updating stays disabled until both components are detected.
 - After installation/repair succeeds, the script returns to the main menu. The user must explicitly choose Update as a separate operation.
-- When both components exist, the menu offers **Update qBittorrent**, **Restore a previous backup** when DietPi confirms ID 46 is installed and backups exist, **Uninstall qBittorrent through DietPi** when ID 46 is installed, and **Exit**.
-- If DietPi marks ID 46 installed but both executable and service are missing, the repair action uses `dietpi-software reinstall 46`; otherwise it uses `dietpi-software install 46`.
+- When both components exist, the menu offers **Update qBittorrent**, **Restore a previous backup** when DietPi confirms qBittorrent is installed and backups exist, **Uninstall qBittorrent through DietPi** when qBittorrent is installed, and **Exit**.
+- If DietPi marks qBittorrent installed but both executable and service are missing, the repair action uses `dietpi-software reinstall qbittorrent`; otherwise it uses `dietpi-software install qbittorrent`.
 
 The menu shows the installed qBittorrent version, service status, DietPi software state, and number of local executable backups. If DietPi cannot verify the software state, restore and uninstall are disabled rather than guessing from leftover files.
 
@@ -35,7 +35,7 @@ All user cancellations return to the main menu without applying the cancelled ac
 
 ### Restore workflow
 
-1. Requires DietPi to report qBittorrent software ID 46 as installed. A leftover service file or executable backup alone is not treated as proof that the complete installation exists.
+1. Requires DietPi to report qBittorrent as installed. A leftover service file or executable backup alone is not treated as proof that the complete installation exists.
 2. Verifies that `qbittorrent.service` points to `/usr/bin/qbittorrent-nox` and locates the non-empty qBittorrent configuration file associated with that service's user/profile. If the existing configuration cannot be located, restore is refused rather than risking startup with a new profile and default WebUI credentials or port.
 3. Scans `/usr/bin/qbittorrent-nox.*.bak` and presents compatible backups newest first. Files must be regular, non-empty ELF executables, match the detected host architecture, and pass their `--version` self-test.
 4. Shows each candidate's qBittorrent version, filename and size, then asks the user to select one and confirm the restore.
@@ -49,8 +49,8 @@ Restoring an executable and its configuration does not roll back downloaded file
 
 ### Uninstall workflow
 
-1. Offered only when DietPi confirms qBittorrent software ID 46 is installed.
-2. Shows a confirmation screen and asks permission before running `/boot/dietpi/dietpi-software uninstall 46`.
+1. Offered only when DietPi confirms qBittorrent qBittorrent is installed.
+2. Shows a confirmation screen and asks permission before running `/boot/dietpi/dietpi-software uninstall qbittorrent`.
 3. Stops the service when it is active and saves a private copy of `qBittorrent.conf` first if the service profile can be identified.
 4. Leaves the updater's timestamped executable backups untouched and checks DietPi's reported software state after uninstall.
 
@@ -99,12 +99,12 @@ sudo bash qbtupd.sh
 
 ## Recovery notes
 
-- The main menu offers restore only when DietPi confirms software ID 46 is installed and backup files matching `/usr/bin/qbittorrent-nox.*.bak` exist. Only compatible backups that pass the executable checks are selectable.
+- The main menu offers restore only when DietPi confirms qBittorrent is installed and backup files matching `/usr/bin/qbittorrent-nox.*.bak` exist. Only compatible backups that pass the executable checks are selectable.
 - Each new updater-created executable backup is paired with the pre-update `qBittorrent.conf` snapshot sharing its timestamp/PID identifier in `/var/backups/qbt-update-sh/`. Restore applies that version-matched config and retains a separate safety copy of the currently installed config.
 - Older executable backups created before this pairing feature have no linked config snapshot. The restore menu explicitly warns about this and offers existing config snapshots for manual selection. If no suitable snapshot exists, settings that were never backed up cannot be reconstructed.
 - When an executable is present, restore creates a safety backup of it. If the executable is missing, a failed restore attempts to return the target to that absent state.
 - Restore retains the chosen source backup and any safety backups. It does not run the executable-backup cleanup menu.
-- The uninstall menu action runs `dietpi-software uninstall 46` only after explicit confirmation, preserves a private qBittorrent configuration copy when one can be identified, and leaves updater executable backups untouched.
+- The uninstall menu action runs `dietpi-software uninstall qbittorrent` only after explicit confirmation, preserves a private qBittorrent configuration copy when one can be identified, and leaves updater executable backups untouched.
 - After a successful update, the current update's backup is never removed by the cleanup menu. The options only manage older backups.
 - If the service does not start after an update, inspect logs with `journalctl -u qbittorrent.service`.
 - Automatic rollback is best-effort. If the service was active before the update, the script attempts to restart it after rollback; if it was inactive, the script leaves it stopped.
@@ -118,3 +118,7 @@ The script changes should be checked with `bash -n qbtupd.sh`, the piped-executi
 
 - [userdocs/qbittorrent-nox-static](https://github.com/userdocs/qbittorrent-nox-static)
 - [This repository](https://github.com/TeraflopsBH/qbt-update-sh)
+
+## Development
+
+Run `bash scripts/check.sh` to check all Bash scripts with syntax checks, ShellCheck, and the test suite. GitHub Actions runs the same command on pushes and pull requests. See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch and pull request workflow.
