@@ -2,39 +2,33 @@ name: Shell script checks
 
 on:
   push:
-    branches:
-      - main
-      - 'fix/**'
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: shell-checks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   shell-checks:
-    runs-on: ubuntu-latest
+    name: Bash syntax, ShellCheck, and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       - name: Install ShellCheck
         run: |
           sudo apt-get update
-          sudo apt-get install --yes shellcheck
+          sudo apt-get install --yes --no-install-recommends shellcheck
 
-      - name: Check Bash syntax
-        run: bash -n qbtupd.sh
-
-      - name: Run ShellCheck
-        run: shellcheck -x qbtupd.sh tests/test_dietpi_software_state.sh tests/test_menu_cancellation.sh tests/test_status_formatting.sh
-
-      - name: Test DietPi software state parsing
-        run: bash tests/test_dietpi_software_state.sh
-
-      - name: Test menu cancellation routing
-        run: bash tests/test_menu_cancellation.sh
-
-      - name: Test status badge formatting
-        run: bash tests/test_status_formatting.sh
+      - name: Check all Bash scripts and run tests
+        run: bash scripts/check.sh
