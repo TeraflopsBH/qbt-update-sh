@@ -2,6 +2,10 @@ name: Shell script checks
 
 on:
   push:
+    branches:
+      - main
+      - 'fix/**'
+      - 'feature/**'
   pull_request:
     branches:
       - main
