@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # qBitTorrent Updater for DietPi by TeraflopsBH
-# Optimized & Refactored Version v2.0
+# Optimized & Refactored Version v2.2
 
 # GitHub Repository: https://github.com/TeraflopsBH/qbt-update-sh
 
@@ -438,14 +438,15 @@ get_libtorrent_version() {
     
     while true; do
         echo_err "${MSG_IG}Please choose the desired ${YELLOW}libtorrent${NC} ${GREEN}version to be installed"
-        echo_err "${GREEN}          (if not sure, choose libtorrent 2.0):${NC}\n"
+        echo_err "${GREEN}          (if not sure, choose libtorrent 2.1):${NC}\n"
         echo_err "${YELLOW}          -----------------------------${NC}"
-        echo_err "           1. ${LMAGENTA}libtorrent 2.0${NC} ${GREEN}(${LCYAN}default${GREEN})${NC}"
-        echo_err "           2. ${LBLUE}libtorrent 1.2${NC}"
+        echo_err "           1. ${LMAGENTA}libtorrent 2.1${NC} ${GREEN}(${LCYAN}default${GREEN})${NC}"
+        echo_err "           2. ${LCYAN}libtorrent 2.0${NC}"
+        echo_err "           3. ${LBLUE}libtorrent 1.2${NC}"
         echo_err "           0. ${LRED}Cancel and return to main menu${NC}"
         echo_err "${YELLOW}          -----------------------------${NC}"
         echo_err
-        echo_n_err "\n ${GREEN}Enter choice ${LYELLOW}${BOLD}${ULINE}[1]${NC}${GREEN}, ${LYELLOW}${BOLD}${ULINE}[2]${NC}, or ${LYELLOW}${BOLD}${ULINE}[0]${NC}: "
+        echo_n_err "\n ${GREEN}Enter choice ${LYELLOW}${BOLD}${ULINE}[1]${NC}${GREEN}, ${LYELLOW}${BOLD}${ULINE}[2]${NC}, ${LYELLOW}${BOLD}${ULINE}[3]${NC}, or ${LYELLOW}${BOLD}${ULINE}[0]${NC}: "
         
         if ! read -r choice < /dev/tty; then
             echo_err "${MSG_WY}Libtorrent selection cancelled (input closed).${NC}"
@@ -453,8 +454,9 @@ get_libtorrent_version() {
         fi
 
         case "$choice" in
-            1|"") ver="2.0"; break ;;
-            2)    ver="1.2"; break ;;
+            1|"") ver="2.1"; break ;;
+            2)    ver="2.0"; break ;;
+            3)    ver="1.2"; break ;;
             0)    echo_err "\n${MSG_WY}Libtorrent selection cancelled.${NC}\n"; return 1 ;;
             *)    echo_err "\n${MSG_WY}Invalid choice.${NC}\n" ;;
         esac
@@ -583,10 +585,10 @@ require_dietpi_qbt_installed() {
 
     echo_err
     if [[ "$state" == "0" || "$state" =~ ^[0-9]+$ ]]; then
-        echo_err "${MSG_WR}DietPi does not report qBittorrent software ID 46 as installed. Refusing to $purpose a backup executable into an incomplete installation.${NC}"
+        echo_err "${MSG_WR}DietPi does not report qBittorrent software as installed. Refusing to $purpose a backup executable into an incomplete installation.${NC}"
         echo_err "  Reinstall qBittorrent through DietPi first, then rerun this operation."
     else
-        echo_err "${MSG_WR}Could not verify the DietPi installation state for qBittorrent software ID 46. Refusing to $purpose until the state can be confirmed.${NC}"
+        echo_err "${MSG_WR}Could not verify the DietPi installation state for qBittorrent software. Refusing to $purpose until the state can be confirmed.${NC}"
         echo_err "  Check: /boot/dietpi/dietpi-software list --machine-readable"
     fi
     return 1
@@ -860,6 +862,110 @@ count_backup_files() {
     printf '%s' "${#files[@]}"
 }
 
+count_config_backup_files() {
+    local -a files=()
+    if [[ ! -d "$CONFIG_BACKUP_DIR" || -L "$CONFIG_BACKUP_DIR" ]]; then
+        printf '%s' "0"
+        return 0
+    fi
+    shopt -s nullglob
+    files=("$CONFIG_BACKUP_DIR"/qBittorrent.conf.*.bak)
+    shopt -u nullglob
+    printf '%s' "${#files[@]}"
+}
+
+backup_files_size_summary() {
+    local scope="$1"
+    local -a files=()
+    local total_bytes=0 f bytes
+
+    shopt -s nullglob
+    if [[ "$scope" == "config" ]]; then
+        if [[ -d "$CONFIG_BACKUP_DIR" && ! -L "$CONFIG_BACKUP_DIR" ]]; then
+            files=("$CONFIG_BACKUP_DIR"/qBittorrent.conf.*.bak)
+        fi
+    elif [[ "$scope" == "bin" ]]; then
+        files=("${BIN_PATH}".*.bak)
+    fi
+    shopt -u nullglob
+
+    for f in "${files[@]}"; do
+        if [[ -f "$f" && ! -L "$f" ]]; then
+            bytes="$(stat -c '%s' -- "$f" 2>/dev/null || wc -c < "$f" 2>/dev/null || echo 0)"
+            total_bytes=$((total_bytes + bytes))
+        fi
+    done
+
+    if (( total_bytes >= 1073741824 )); then
+        awk -v b="$total_bytes" 'BEGIN { printf "%.2f GiB", b / 1073741824 }'
+    elif (( total_bytes >= 1048576 )); then
+        awk -v b="$total_bytes" 'BEGIN { printf "%.1f MiB", b / 1048576 }'
+    elif (( total_bytes >= 1024 )); then
+        awk -v b="$total_bytes" 'BEGIN { printf "%.1f KiB", b / 1024 }'
+    else
+        printf '%s B' "$total_bytes"
+    fi
+}
+
+purge_config_backups() {
+    local cfg_count cfg_size
+    cfg_count="$(count_config_backup_files)"
+    if (( cfg_count == 0 )); then
+        status_info "No saved qBittorrent configuration backups found in $CONFIG_BACKUP_DIR."
+        return 0
+    fi
+    if [[ ! -d "$CONFIG_BACKUP_DIR" || -L "$CONFIG_BACKUP_DIR" ]]; then
+        status_warn "Configuration backup path is missing or a symlink; skipping purge: $CONFIG_BACKUP_DIR"
+        return 1
+    fi
+    cfg_size="$(backup_files_size_summary config)"
+
+    echo_err
+    echo_err "${YELLOW}======================================================================${NC}"
+    echo_err "${DB_RED}                   PURGE CONFIG BACKUPS CONFIRMATION                  ${NC}"
+    echo_err "${YELLOW}======================================================================${NC}"
+    echo_err "  Folder    : ${LCYAN}$CONFIG_BACKUP_DIR${NC}"
+    echo_err "  Artifacts : ${LYELLOW}${cfg_count}${NC} config snapshot(s) (${cfg_size})"
+    echo_err "  Binaries  : ${LGREEN}Untouched${NC} (${BIN_PATH}.*.bak will be kept)"
+    echo_err "${YELLOW}----------------------------------------------------------------------${NC}"
+
+    if ! confirm_action "Permanently delete saved qBittorrent configuration backups?"; then
+        echo_err "${MSG_WY}Config backup purge cancelled.${NC}"
+        return 2
+    fi
+
+    rm -f -- "$CONFIG_BACKUP_DIR"/qBittorrent.conf.*.bak
+    rmdir -- "$CONFIG_BACKUP_DIR" 2>/dev/null || true
+    status_ok "Purged $cfg_count configuration backup file(s)."
+}
+
+purge_binary_backups() {
+    local bin_count bin_size
+    bin_count="$(count_backup_files)"
+    if (( bin_count == 0 )); then
+        status_info "No executable backups found matching ${BIN_PATH}.*.bak."
+        return 0
+    fi
+    bin_size="$(backup_files_size_summary bin)"
+
+    echo_err
+    echo_err "${YELLOW}======================================================================${NC}"
+    echo_err "${DB_RED}                   PURGE BINARY BACKUPS CONFIRMATION                  ${NC}"
+    echo_err "${YELLOW}======================================================================${NC}"
+    echo_err "  Pattern   : ${LCYAN}${BIN_PATH}.*.bak${NC}"
+    echo_err "  Artifacts : ${LYELLOW}${bin_count}${NC} executable backup(s) (${bin_size})"
+    echo_err "  Warning   : Removes local rollback binaries for restore_backup()."
+    echo_err "${YELLOW}----------------------------------------------------------------------${NC}"
+
+    if ! confirm_action "Permanently delete all local qBittorrent executable backups?"; then
+        echo_err "${MSG_WY}Binary backup purge cancelled.${NC}"
+        return 2
+    fi
+
+    rm -f -- "${BIN_PATH}".*.bak
+    status_ok "Purged $bin_count executable backup file(s)."
+}
+
 qbt_component_mode() {
     local binary_exists="$1" unit_exists="$2"
     if [[ "$binary_exists" == "1" && "$unit_exists" == "1" ]]; then
@@ -872,7 +978,7 @@ qbt_component_mode() {
 }
 
 dietpi_qbt_install_command() {
-    # If DietPi already marks ID 46 installed but its executable/service is
+    # If DietPi already marks qbittorrent installed but its executable/service is
     # missing, use DietPi's explicit reinstall operation to repair the setup.
     if [[ "$1" == "2" ]]; then
         printf '%s\n' "reinstall"
@@ -901,17 +1007,17 @@ install_qbittorrent_via_dietpi() {
     echo_err "${DB_YELLOW}                   DIETPI QBITTORRENT INSTALLATION                     ${NC}"
     echo_err "${YELLOW}======================================================================${NC}"
     if [[ "$command_name" == "reinstall" ]]; then
-        echo_err "  DietPi marks qBittorrent software ID 46 as installed, but the"
+        echo_err "  DietPi marks qBittorrent software as installed, but the"
         echo_err "  expected executable/service is missing or incomplete."
-        echo_err "  DietPi will be asked to repair/reinstall software ID 46."
+        echo_err "  DietPi will be asked to repair/reinstall qBittorrent software."
     else
-        echo_err "  qBittorrent is missing. DietPi will install software ID 46."
+        echo_err "  qBittorrent is missing. DietPi will install qBittorrent software."
     fi
     echo_err "  Command: /boot/dietpi/dietpi-software $command_name qbittorrent"
     echo_err "  The updater will not download or replace a static binary in this step."
     echo_err "${YELLOW}----------------------------------------------------------------------${NC}"
 
-    if ! confirm_action "Run DietPi's $command_name command for qBittorrent (ID 46) now?"; then
+    if ! confirm_action "Run DietPi's $command_name command for qBittorrent now?"; then
         echo_err "${MSG_WY}Installation/repair declined. No update was attempted.${NC}"
         return 2
     fi
@@ -934,15 +1040,17 @@ install_qbittorrent_via_dietpi() {
 }
 
 get_main_menu_choice() {
-    local backup_count current_version="UNKNOWN" current_output="" service_status="Unknown"
+    local backup_count config_backup_count current_version="UNKNOWN" current_output="" service_status="Unknown"
     local software_state software_display choice next_choice=2
+    local purge_cfg_choice=0 purge_all_choice=0
     local restore_choice=0 uninstall_choice=0 exit_choice
     local binary_exists=0 unit_exists=0 component_mode
 
     backup_count="$(count_backup_files)"
+    config_backup_count="$(count_config_backup_files)"
     software_state="$(dietpi_qbt_software_state)"
     case "$software_state" in
-        2) software_display="Installed (ID 46)" ;;
+        2) software_display="Installed" ;;
         0) software_display="Not installed" ;;
         unknown) software_display="Unknown — could not verify" ;;
         *) software_display="Not confirmed installed (state $software_state)" ;;
@@ -976,33 +1084,46 @@ get_main_menu_choice() {
     echo_err "${YELLOW}----------------------------------------------------------------------${NC}"
 
     # Never offer an update until both the binary and service are present.
-    # For an absent or incomplete installation, offer only DietPi repair/install
-    # and the menu's Exit option. Once the action succeeds, main() loops here.
+    # For an absent or incomplete installation, offer DietPi repair/install,
+    # optional backup purging when artifacts exist, and Exit.
     if [[ "$component_mode" != "present" ]]; then
         if [[ "$component_mode" == "absent" ]]; then
             echo_err "  qBittorrent executable and service are both missing."
             if [[ "$software_state" == "2" ]]; then
-                echo_err "  DietPi still marks software ID 46 as installed; choose repair/reinstall."
-                echo_err "  1. ${LYELLOW}Repair qBittorrent through DietPi (reinstall ID 46)${NC}"
+                echo_err "  DietPi still marks qBittorrent software as installed; choose repair/reinstall."
+                echo_err "  1. ${LYELLOW}Repair qBittorrent through DietPi (reinstall qBittorrent)${NC}"
             else
-                echo_err "  1. ${LGREEN}Install qBittorrent through DietPi (software ID 46)${NC}"
+                echo_err "  1. ${LGREEN}Install qBittorrent through DietPi${NC}"
             fi
         else
             echo_err "  Only one qBittorrent component is present; updating is disabled."
             echo_err "  Use DietPi to repair the incomplete installation first."
             echo_err "  1. ${LYELLOW}Repair qBittorrent through DietPi${NC}"
         fi
-        echo_err "  2. Exit"
+        if (( config_backup_count > 0 )); then
+            purge_cfg_choice=$next_choice
+            echo_err "  $purge_cfg_choice. ${LYELLOW}Purge saved config backups (${config_backup_count})${NC}"
+            next_choice=$((next_choice + 1))
+        fi
+        if (( config_backup_count > 0 && backup_count > 0 )); then
+            purge_all_choice=$next_choice
+            echo_err "  $purge_all_choice. ${LRED}Purge config + binary backups (${config_backup_count} cfg, ${backup_count} bin)${NC}"
+            next_choice=$((next_choice + 1))
+        fi
+        exit_choice=$next_choice
+        echo_err "  $exit_choice. Exit"
         echo_err "${YELLOW}----------------------------------------------------------------------${NC}"
         while true; do
-            echo_n_err "\n  ${LYELLOW}Select an action [1-2]: ${NC}"
-            read -r choice < /dev/tty || choice="2"
-            choice="${choice:-2}"
-            case "$choice" in
-                1) echo "install"; return 0 ;;
-                2) echo "exit"; return 0 ;;
-                *) echo_err "${MSG_WY}Invalid selection. Choose 1 or 2.${NC}" ;;
-            esac
+            echo_n_err "\n  ${LYELLOW}Select an action [1-$exit_choice]: ${NC}"
+            read -r choice < /dev/tty || choice="$exit_choice"
+            choice="${choice:-$exit_choice}"
+            if [[ "$choice" =~ ^[0-9]+$ ]]; then
+                if (( choice == 1 )); then echo "install"; return 0; fi
+                if (( purge_cfg_choice > 0 && choice == purge_cfg_choice )); then echo "purge_config"; return 0; fi
+                if (( purge_all_choice > 0 && choice == purge_all_choice )); then echo "purge_all"; return 0; fi
+                if (( choice == exit_choice )); then echo "exit"; return 0; fi
+            fi
+            echo_err "${MSG_WY}Invalid selection. Choose a listed option.${NC}"
         done
     fi
 
@@ -1370,7 +1491,7 @@ uninstall_qbittorrent() {
         if [[ -n "$service_execstart" && "$service_execstart" != *"$BIN_PATH"* ]]; then
             echo_err "${MSG_WR}$QBT_SERVICE does not appear to execute $BIN_PATH.${NC}"
             echo_err "  ExecStart: $service_execstart"
-            echo_err "  DietPi software ID 46 is installed, but the service looks customized."
+            echo_err "  DietPi qBittorrent software is installed, but the service looks customized."
             if ! confirm_action "Continue with DietPi's uninstall anyway?"; then
                 echo_err "${MSG_WY}Uninstall cancelled. No changes were made.${NC}"
                 return 0
@@ -1406,7 +1527,7 @@ uninstall_qbittorrent() {
         echo_err "  ${LYELLOW}No existing qBittorrent.conf was located; there will be no config safety copy.${NC}"
     fi
     echo_err
-    echo_err "  DietPi will manage removal of software ID 46 and its service."
+    echo_err "  DietPi will manage removal of qBittorrent software and its service."
     echo_err "  This updater will NOT delete downloaded files or updater executable backups."
     echo_err "  However, DietPi may remove qBittorrent's user/profile data. This operation"
     echo_err "  does not back up downloaded payloads or the complete torrent session state."
@@ -1447,7 +1568,7 @@ uninstall_qbittorrent() {
     fi
 
     echo_err
-    echo_err "${MSG_IG}Running DietPi software uninstall for qBittorrent (ID 46)...${NC}"
+    echo_err "${MSG_IG}Running DietPi software uninstall for qBittorrent...${NC}"
     if ! /boot/dietpi/dietpi-software uninstall qbittorrent; then
         echo_err "${MSG_WR}DietPi reported an uninstall failure. The installation may be partially removed; inspect DietPi output before retrying.${NC}"
         if [[ "$was_active" -eq 1 && -x "$BIN_PATH" ]] && systemctl cat "$QBT_SERVICE" >/dev/null 2>&1; then
@@ -1458,7 +1579,7 @@ uninstall_qbittorrent() {
 
     result_state="$(dietpi_qbt_software_state)"
     if [[ "$result_state" == "2" ]]; then
-        echo_err "${MSG_WR}DietPi still reports qBittorrent software ID 46 as installed. No files were manually deleted; inspect the DietPi software status.${NC}"
+        echo_err "${MSG_WR}DietPi still reports qBittorrent software as installed. No files were manually deleted; inspect the DietPi software status.${NC}"
         if [[ "$was_active" -eq 1 && -x "$BIN_PATH" ]] && systemctl cat "$QBT_SERVICE" >/dev/null 2>&1; then
             systemctl start "$QBT_SERVICE" >/dev/null 2>&1 || true
         fi
@@ -1709,10 +1830,14 @@ run_update_workflow() {
         return 2
     fi
     local lib_ver_id
-    if [[ "$lib_ver" == "2.0" ]]; then
+    if [[ "$lib_ver" == "2.1" ]]; then
+        lib_ver_id="$(printf '%s' "$json_data" | jq -er '.libtorrent_2_1 | strings | select(length > 0)')" || { echo_err "${MSG_WR}Metadata is missing libtorrent_2_1. Aborting before stopping the service.${NC}"; exit 1; }
+    elif [[ "$lib_ver" == "2.0" ]]; then
         lib_ver_id="$(printf '%s' "$json_data" | jq -er '.libtorrent_2_0 | strings | select(length > 0)')" || { echo_err "${MSG_WR}Metadata is missing libtorrent_2_0. Aborting before stopping the service.${NC}"; exit 1; }
-    else
+    elif [[ "$lib_ver" == "1.2" ]]; then
         lib_ver_id="$(printf '%s' "$json_data" | jq -er '.libtorrent_1_2 | strings | select(length > 0)')" || { echo_err "${MSG_WR}Metadata is missing libtorrent_1_2. Aborting before stopping the service.${NC}"; exit 1; }
+    else
+        echo_err "${MSG_WR}Unsupported libtorrent version '$lib_ver'. Aborting before stopping the service.${NC}"; exit 1
     fi
     if [[ ! "$lib_ver_id" =~ ^[0-9A-Za-z._+-]+$ ]]; then echo_err "${MSG_WR}Unexpected libtorrent version identifier: '$lib_ver_id'. Aborting.${NC}"; exit 1; fi
     local final_url="https://github.com/userdocs/qbittorrent-nox-static/releases/download/release-${latest_ver}_v${lib_ver_id}/${arch}-qbittorrent-nox"
@@ -1770,6 +1895,36 @@ main() {
                     operation_status=$?
                     if (( operation_status == 2 )); then
                         echo_err "${MSG_IG}Installation/repair cancelled; returning to main menu.${NC}"
+                        continue
+                    fi
+                    return "$operation_status"
+                fi
+                ;;
+            purge_config)
+                if purge_config_backups; then
+                    continue
+                else
+                    operation_status=$?
+                    if (( operation_status == 2 )); then
+                        continue
+                    fi
+                    return "$operation_status"
+                fi
+                ;;
+            purge_all)
+                if purge_config_backups; then
+                    if purge_binary_backups; then
+                        continue
+                    else
+                        operation_status=$?
+                        if (( operation_status == 2 )); then
+                            continue
+                        fi
+                        return "$operation_status"
+                    fi
+                else
+                    operation_status=$?
+                    if (( operation_status == 2 )); then
                         continue
                     fi
                     return "$operation_status"
