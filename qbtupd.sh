@@ -204,7 +204,10 @@ check_and_offer_self_update() {
     local self_path="" self_dir="" tmp_script="" backup_script=""
     local downloaded_ver="" staged_script=""
 
-    command -v curl >/dev/null 2>&1 || return 0
+    if ! ensure_dependencies self-update; then
+        status_warn "Skipping updater self-update; continuing with the current version."
+        return 0
+    fi
 
     if api_json="$(curl -fsSL --connect-timeout 5 --max-time 15 "$SCRIPT_RELEASE_API" 2>/dev/null)"; then
         if command -v jq >/dev/null 2>&1; then
@@ -316,26 +319,30 @@ check_internet() {
 }
 
 ensure_dependencies() {
-    # Restore mode omits the network/update-only curl and jq helpers.
-    # APT and systemctl are prerequisites for bootstrapping/system management.
+    # Restore mode omits network helpers; self-update uses its own smaller set.
+    # APT installs missing packages; qBittorrent operations also require systemctl.
     local mode="${1:-update}"
     local required_command package
     local -a required_commands=(
         file grep head sort du cut basename sleep mktemp
         cp chmod mv rm mkdir cmp date uname
     )
-    if [[ "$mode" == "update" ]]; then required_commands+=(curl jq); fi
+    if [[ "$mode" == "self-update" ]]; then
+        required_commands=(curl jq sed grep head sort tail dirname mktemp cp chmod mv rm)
+    elif [[ "$mode" == "update" ]]; then
+        required_commands+=(curl jq)
+    fi
     local -a missing_commands=()
     local -a missing_packages=()
 
-    if ! command -v apt-get >/dev/null 2>&1; then
+    if [[ "$mode" != "self-update" ]] && ! command -v apt-get >/dev/null 2>&1; then
         echo_err "${MSG_WR}Cannot install missing dependencies automatically: apt-get is unavailable.${NC}"
         echo_err "  This updater requires a DietPi/Debian system with APT available."
-        exit 1
+        return 1
     fi
-    if ! command -v systemctl >/dev/null 2>&1; then
+    if [[ "$mode" != "self-update" ]] && ! command -v systemctl >/dev/null 2>&1; then
         echo_err "${MSG_WR}systemctl is unavailable. The expected systemd service manager was not found.${NC}"
-        exit 1
+        return 1
     fi
 
     for required_command in "${required_commands[@]}"; do
@@ -346,6 +353,7 @@ ensure_dependencies() {
                 jq) package="jq" ;;
                 file) package="file" ;;
                 grep) package="grep" ;;
+                sed) package="sed" ;;
                 *) package="coreutils" ;;
             esac
 
@@ -363,12 +371,21 @@ ensure_dependencies() {
         return 0
     fi
 
+    if ! command -v apt-get >/dev/null 2>&1; then
+        status_warn "Cannot install missing helper packages: apt-get is unavailable."
+        return 1
+    fi
+
     echo_err
     echo_err "${YELLOW}======================================================================${NC}"
     echo_err "${DB_YELLOW}                    DEPENDENCY INSTALLATION                    ${NC}"
     echo_err "${YELLOW}======================================================================${NC}"
     echo_err
-    echo_err "  The updater cannot continue until the following commands are available:"
+    if [[ "$mode" == "self-update" ]]; then
+        echo_err "  The updater self-update check needs the following commands:"
+    else
+        echo_err "  The updater cannot continue until the following commands are available:"
+    fi
     echo_err
     for required_command in "${missing_commands[@]}"; do
         echo_err "      - $required_command"
@@ -384,7 +401,11 @@ ensure_dependencies() {
     echo_err "      apt-get install --no-install-recommends --no-upgrade ..."
     echo_err
     echo_err "  No qBittorrent executable will be replaced during this step."
-    echo_err "  If you decline, no helper packages will be installed and the main menu will reappear."
+    if [[ "$mode" == "self-update" ]]; then
+        echo_err "  If you decline, self-update is skipped and startup continues with this version."
+    else
+        echo_err "  If you decline, no helper packages will be installed and the main menu will reappear."
+    fi
     echo_err
     echo_err "${YELLOW}----------------------------------------------------------------------${NC}"
 
@@ -399,7 +420,7 @@ ensure_dependencies() {
     if ! apt-get update; then
         echo_err
         echo_err "${MSG_WR}APT update failed. Check network and repository configuration, then rerun the updater.${NC}"
-        exit 1
+        return 1
     fi
 
     echo_err
@@ -407,13 +428,13 @@ ensure_dependencies() {
     if ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --no-upgrade "${missing_packages[@]}"; then
         echo_err
         echo_err "${MSG_WR}Dependency installation failed. Fix APT and rerun the updater.${NC}"
-        exit 1
+        return 1
     fi
 
     for required_command in "${required_commands[@]}"; do
         if ! command -v "$required_command" >/dev/null 2>&1; then
-            echo_err "${MSG_WR}The command '$required_command' is still unavailable after installing dependencies. Aborting.${NC}"
-            exit 1
+            echo_err "${MSG_WR}The command '$required_command' is still unavailable after installing dependencies.${NC}"
+            return 1
         fi
     done
 
@@ -1985,7 +2006,6 @@ main() {
     if command -v sleep >/dev/null 2>&1; then sleep 1; fi
 
     check_root
-    check_and_offer_self_update "$@"
 
     status_info "Checking for a DietPi installation..."
     if dietpi_marker_present; then
@@ -1994,6 +2014,8 @@ main() {
         status_fail "This script is intended for DietPi; aborting."
         exit 1
     fi
+
+    check_and_offer_self_update "$@"
 
     local action operation_status
     while true; do

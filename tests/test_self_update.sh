@@ -22,6 +22,7 @@ run_case() {
         # shellcheck source=qbtupd.sh
         source "$ROOT_DIR/qbtupd.sh"
         export TMPDIR="$case_dir/downloads"
+        ensure_dependencies() { return 0; }
         curl() {
             local output="" url=""
             while (($#)); do

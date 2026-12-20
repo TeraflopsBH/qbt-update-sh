@@ -8,7 +8,7 @@ A Bash updater for `qbittorrent-nox` on DietPi. It downloads the static executab
 
 ## What the updater does
 
-On launch, the script verifies root privileges, offers an optional [updater self-update](#updater-self-update), and then checks for the DietPi marker. It reads DietPi's machine-readable software list and checks the qBittorrent executable and systemd service before offering any update:
+On launch, the script verifies root privileges, checks for the DietPi marker, and offers an optional [updater self-update](#updater-self-update). It reads DietPi's machine-readable software list and checks the qBittorrent executable and systemd service before offering any update:
 
 - If both the executable and service are missing, the menu offers **Install qBittorrent through DietPi**, optional backup-purge actions when saved artifacts exist (see [Post-uninstall backup purging](#post-uninstall-backup-purging)), and **Exit**. It does not offer Update yet.
 - If only one component is present, the menu offers a DietPi repair/reinstall action, optional backup-purge actions when saved artifacts exist, and **Exit**. Updating stays disabled until both components are detected.
@@ -22,15 +22,16 @@ All user cancellations return to the main menu without applying the cancelled ac
 
 ### Updater self-update
 
-Starting with v2.3, the script checks for a newer version of `qbtupd.sh` after verifying root privileges and before checking the DietPi installation. This updates the updater script itself. Updating the qBittorrent executable remains a separate menu action with its own confirmations.
+Starting with v2.3, the script checks for a newer version of `qbtupd.sh` after verifying root privileges and the DietPi installation. This updates the updater script itself. Updating the qBittorrent executable remains a separate menu action with its own confirmations.
 
-- If `curl` is available, the script queries this repository's latest release. With `jq` available to read the response, it uses the release tag and its `qbtupd.sh` asset. If the API cannot be read or supplies no tag, it falls back to the version comment and script on `main`. That fallback can offer changes merged into `main` before a release is published.
-- If a newer version is found, the script asks whether to download and run it. The default is **No**. Declining continues startup with the current version. Without `curl`, or if neither version lookup succeeds, startup continues without a self-update.
+- Before checking for updates, the script checks its required helpers, including `curl` and `jq`. If any are missing, the existing dependency installer lists the missing commands and packages and asks permission to install them with APT. It uses `apt-get update` followed by `apt-get install --no-install-recommends --no-upgrade` for missing packages, then verifies the commands again. Declining installation or an installation failure skips self-update and continues to the menu with the current script; local restore remains available without network helpers.
+- With the required helpers available, the script queries this repository's latest release. With `jq` available to read the response, it uses the release tag and its `qbtupd.sh` asset. If the API cannot be read or supplies no tag, it falls back to the version comment and script on `main`. That fallback can offer changes merged into `main` before a release is published.
+- If a newer version is found, the script asks whether to download and run it. The default is **No**. Declining continues startup with the current version. If neither version lookup succeeds, startup continues without a self-update.
 - Before running the download, the script checks that it is non-empty, has a Bash shebang, passes `bash -n`, and declares a `SCRIPT_VERSION` matching the advertised version and newer than the running version. The downloaded script is read as data during version validation; it is not sourced.
 - When running from a writable file, it stages the replacement in the same directory, requires a successful backup named `<script-path>.v<old-version>.bak`, atomically replaces the script, and runs the new version with the original arguments. Download, validation, staging, backup, or replacement failures leave the current script running.
 - When running from a pipe or a non-writable path, it runs the validated download from a temporary file instead of replacing the original file.
 
-Copies older than v2.3 do not have this feature; download a newer release manually to start using it. The self-update does not install missing `curl` or `jq` helpers during startup.
+Copies older than v2.3 do not have this feature; download a newer release manually to start using it. No helper packages are installed without confirmation, and no package upgrades are requested.
 
 ### Update workflow
 
