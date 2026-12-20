@@ -146,20 +146,20 @@ Run `bash scripts/check.sh` to check all Bash scripts with syntax checks, ShellC
 
 ## Publishing future releases
 
-Use the same numeric version in the script's header, its `SCRIPT_VERSION` constant, and the release tag (with a `v` prefix). For example, a future v2.4 release must contain:
+Use the same numeric version in the script's header, its `SCRIPT_VERSION` constant, and the release tag (with a `v` prefix). For example, a future v2.5 release must contain:
 
 ```bash
-# Optimized & Refactored Version v2.4
-readonly SCRIPT_VERSION="2.4"
+# Optimized & Refactored Version v2.5
+readonly SCRIPT_VERSION="2.5"
 ```
 
-The tag must be `v2.4`. Use two or three numeric components consistently, such as `2.4` or `2.4.1`; keep prerelease suffixes out of this self-update flow. The constant drives the running version and downloaded-version validation, while the header is used by the `main` fallback. A matching release title alone is insufficient.
+The tag must be `v2.5`. Use two or three numeric components consistently, such as `2.5` or `2.5.1`; keep prerelease suffixes out of this self-update flow. The constant drives the running version and downloaded-version validation, while the header is used by the `main` fallback. A matching release title alone is insufficient.
 
 ### Prepare and publish
 
 1. On a working branch, update both version lines in the root `qbtupd.sh` alongside the changes being released. Update version-specific fixtures and backup assertions in `tests/test_self_update.sh` too: its mocked newer version must stay ahead of the running version. Run `bash scripts/check.sh`, open a pull request to `main`, and wait for its checks to pass before merging. The `main` fallback can discover that version as soon as it is merged.
 2. Wait for **Shell script checks** to pass on the merged `main` commit. Confirm that both version lines are correct and that [.github/workflows/release-asset.yml](.github/workflows/release-asset.yml) is present in that commit. The release workflow requires the tag, version header, and `SCRIPT_VERSION` to match before uploading. It does not run the full test suite or change either version line.
-3. In GitHub [Releases](https://github.com/TeraflopsBH/qbt-update-sh/releases), choose **Draft a new release**. Create a fresh tag, such as `v2.4`, with **Target: main**, and verify that `main` still points to the checked commit. An existing tag already points to a commit; selecting it does not retarget it to current `main`.
+3. In GitHub [Releases](https://github.com/TeraflopsBH/qbt-update-sh/releases), choose **Draft a new release**. Create a fresh tag, such as `v2.5`, with **Target: main**, and verify that `main` still points to the checked commit. An existing tag already points to a commit; selecting it does not retarget it to current `main`.
 4. Enter a release title and notes. For a stable release intended for self-update discovery, label it **Latest** and leave **Pre-release** unselected. Click **Publish release**. Leave the script upload to Actions.
 5. In [Actions](https://github.com/TeraflopsBH/qbt-update-sh/actions), wait for **Attach release script** to succeed for that tag, including its **Validate release versions** and **Upload qbtupd.sh** steps. Then confirm that the release has a `qbtupd.sh` asset uploaded by `github-actions[bot]`. GitHub's automatic source ZIP and tarball are separate downloads.
 
@@ -167,18 +167,18 @@ The workflow runs on `release: published`: saving a draft, pushing a tag alone, 
 
 ### Verify the attached script
 
-For the example v2.4 release, run these commands from your repository checkout after the upload completes. Substitute the actual tag for future releases:
+For the example v2.5 release, run these commands from your repository checkout after the upload completes. Substitute the actual tag for future releases:
 
 ```bash
-git fetch origin tag v2.4
+git fetch origin tag v2.5
 verify_dir="$(mktemp -d)"
-git show v2.4:qbtupd.sh > "$verify_dir/tagged-qbtupd.sh"
-curl -fsSL https://github.com/TeraflopsBH/qbt-update-sh/releases/download/v2.4/qbtupd.sh -o "$verify_dir/qbtupd.sh"
+git show v2.5:qbtupd.sh > "$verify_dir/tagged-qbtupd.sh"
+curl -fsSL https://github.com/TeraflopsBH/qbt-update-sh/releases/download/v2.5/qbtupd.sh -o "$verify_dir/qbtupd.sh"
 cmp "$verify_dir/tagged-qbtupd.sh" "$verify_dir/qbtupd.sh"
 bash -n "$verify_dir/qbtupd.sh"
 ```
 
-`cmp` should exit successfully with no output: this confirms that the asset matches the tagged script byte-for-byte. Check the downloaded file's header and `SCRIPT_VERSION` too; both should say `2.4` for this example. For a Latest release, the `/releases/latest/download/qbtupd.sh` link used in [Usage](#usage) should serve the same asset.
+`cmp` should exit successfully with no output: this confirms that the asset matches the tagged script byte-for-byte. Check the downloaded file's header and `SCRIPT_VERSION` too; both should say `2.5` for this example. For a Latest release, the `/releases/latest/download/qbtupd.sh` link used in [Usage](#usage) should serve the same asset.
 
 If uploading fails, inspect the failed Actions step and rerun **Attach release script** after fixing the cause. Rerunning the workflow for the same tag should upload the same tagged file. If the tagged script or its version is wrong, fix it through a new pull request and publish a new version and tag. Keep published tags and their script contents unchanged so users get a consistent version.
 
