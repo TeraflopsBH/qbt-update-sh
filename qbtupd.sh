@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # qBitTorrent Updater for DietPi by TeraflopsBH
-# Optimized & Refactored Version v2.4
+# Optimized & Refactored Version (see SCRIPT_VERSION below)
 
 # GitHub Repository: https://github.com/TeraflopsBH/qbt-update-sh
 
@@ -220,7 +220,7 @@ check_and_offer_self_update() {
         download_url="https://github.com/${SCRIPT_REPO}/releases/download/${latest_tag}/qbtupd.sh"
     else
         latest_ver="$(curl -fsSL --connect-timeout 5 --max-time 15 "$SCRIPT_RAW_FALLBACK" 2>/dev/null \
-            | sed -nE 's/^#.*Version v?([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p' | head -n1 || true)"
+            | sed -nE 's/^readonly SCRIPT_VERSION="([0-9]+\.[0-9]+(\.[0-9]+)?)"[[:space:]]*$/\1/p' || true)"
         download_url="$SCRIPT_RAW_FALLBACK"
     fi
 
@@ -519,6 +519,7 @@ print_logo() {
              /_/                                    /_/Teraflops
 
 EOF
+    status_info "qBittorrent Updater v${SCRIPT_VERSION}"
 }
 
 ################################################################

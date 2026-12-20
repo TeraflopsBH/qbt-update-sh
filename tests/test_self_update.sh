@@ -5,6 +5,11 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 TEST_TMP_DIR="$(mktemp -d)"
 trap 'rm -rf -- "$TEST_TMP_DIR"' EXIT
 
+CURRENT_VERSION="$(bash "$ROOT_DIR/scripts/read-script-version.sh" "$ROOT_DIR/qbtupd.sh")"
+IFS=. read -r version_major version_minor _ <<< "$CURRENT_VERSION"
+NEWER_VERSION="$version_major.$((10#$version_minor + 1))"
+MISMATCHED_VERSION="$version_major.$((10#$version_minor + 2))"
+
 fail() {
     printf 'FAIL: %s\n' "$*" >&2
     exit 1
@@ -37,10 +42,10 @@ run_case() {
             if [[ -z "$output" ]]; then
                 if [[ "$url" == "$SCRIPT_RELEASE_API" ]]; then
                     [[ "$case_mode" != fallback ]] || return 22
-                    printf '{"tag_name":"v2.5"}\n'
+                    printf '{"tag_name":"v%s"}\n' "$NEWER_VERSION"
                 else
                     [[ "$url" == "$SCRIPT_RAW_FALLBACK" ]] || return 22
-                    printf '# Optimized & Refactored Version v2.5\n'
+                    printf 'readonly SCRIPT_VERSION="%s"\n' "$NEWER_VERSION"
                 fi
                 return 0
             fi
@@ -50,9 +55,9 @@ run_case() {
                 bad_header) printf '<html>not a script</html>\n' > "$output" ;;
                 bad_syntax) printf '#!/usr/bin/env bash\nif\n' > "$output" ;;
                 *)
-                    local version="2.5"
-                    [[ "$case_mode" != stale ]] || version="2.2"
-                    [[ "$case_mode" != mismatched ]] || version="2.6"
+                    local version="$NEWER_VERSION"
+                    [[ "$case_mode" != stale ]] || version="$CURRENT_VERSION"
+                    [[ "$case_mode" != mismatched ]] || version="$MISMATCHED_VERSION"
                     printf '#!/usr/bin/env bash\n' > "$output"
                     if [[ "$case_mode" != missing_version ]]; then
                         printf 'readonly SCRIPT_VERSION="%s"\n' "$version" >> "$output"
@@ -67,8 +72,8 @@ run_case() {
             cat >/dev/null
             case "$case_mode" in
                 current) printf 'v%s\n' "$SCRIPT_VERSION" ;;
-                older) printf 'v2.2\n' ;;
-                *) printf 'v2.5\n' ;;
+                older) printf 'v0.0\n' ;;
+                *) printf 'v%s\n' "$NEWER_VERSION" ;;
             esac
         }
         confirm_action() {
@@ -107,14 +112,14 @@ run_case() {
         [[ -f "$case_dir/executed" && ! -e "$case_dir/continued" ]] || fail "$case_mode: new script did not replace the process"
         [[ "$(cat "$case_dir/executed")" == $'argument with spaces\n--flag' ]] || fail "$case_mode: arguments changed"
         if [[ "$case_mode" != temporary ]]; then
-            [[ "$(cat "$case_dir/current.sh.v2.4.bak")" == 'original updater' ]] || fail "$case_mode: backup changed"
+            [[ "$(cat "$case_dir/current.sh.v${CURRENT_VERSION}.bak")" == 'original updater' ]] || fail "$case_mode: backup changed"
             [[ -x "$case_dir/current.sh" ]] || fail "$case_mode: installed script is not executable"
         fi
     else
         [[ -f "$case_dir/continued" && ! -e "$case_dir/executed" ]] || fail "$case_mode: did not continue the current updater"
         [[ "$(cat "$case_dir/current.sh")" == 'original updater' ]] || fail "$case_mode: original script changed"
         if [[ "$case_mode" == backup_failure ]]; then
-            [[ ! -e "$case_dir/current.sh.v2.4.bak" ]] || fail "$case_mode: unexpected backup"
+            [[ ! -e "$case_dir/current.sh.v${CURRENT_VERSION}.bak" ]] || fail "$case_mode: unexpected backup"
             ! grep -q 'Updated script at' "$case_dir/log" || fail "$case_mode: falsely reported success"
         fi
     fi
