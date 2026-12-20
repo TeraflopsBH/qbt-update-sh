@@ -8,7 +8,7 @@ A Bash updater for `qbittorrent-nox` on DietPi. It downloads the static executab
 
 ## What the updater does
 
-On launch, the script verifies root privileges and checks for the DietPi marker. It reads DietPi's machine-readable software list and checks the qBittorrent executable and systemd service before offering any update:
+On launch, the script verifies root privileges, offers an optional [updater self-update](#updater-self-update), and then checks for the DietPi marker. It reads DietPi's machine-readable software list and checks the qBittorrent executable and systemd service before offering any update:
 
 - If both the executable and service are missing, the menu offers **Install qBittorrent through DietPi**, optional backup-purge actions when saved artifacts exist (see [Post-uninstall backup purging](#post-uninstall-backup-purging)), and **Exit**. It does not offer Update yet.
 - If only one component is present, the menu offers a DietPi repair/reinstall action, optional backup-purge actions when saved artifacts exist, and **Exit**. Updating stays disabled until both components are detected.
@@ -16,9 +16,21 @@ On launch, the script verifies root privileges and checks for the DietPi marker.
 - When both components exist, the menu offers **Update qBittorrent**, **Restore a previous backup** when DietPi confirms qBittorrent is installed and backups exist, **Uninstall qBittorrent through DietPi** when qBittorrent is installed, and **Exit**.
 - If DietPi marks qBittorrent installed but both executable and service are missing, the repair action uses `dietpi-software reinstall qbittorrent`; otherwise it uses `dietpi-software install qbittorrent`.
 
-The menu shows the installed qBittorrent version, service status, DietPi software state, and number of local executable backups. If DietPi cannot verify the software state, restore and uninstall are disabled rather than guessing from leftover files.
+The menu shows the updater version, installed qBittorrent version, service status, DietPi software state, and number of local executable backups. If DietPi cannot verify the software state, restore and uninstall are disabled rather than guessing from leftover files.
 
 All user cancellations return to the main menu without applying the cancelled action. This includes declining install/repair, declining dependency installation, cancelling restore/uninstall/purge confirmations, cancelling update confirmation, and cancelling architecture or libtorrent selection. Invalid confirmation entries warn and re-prompt rather than exiting; the only normal way to end the session is to choose Exit. After an operation completes, the main menu is shown again.
+
+### Updater self-update
+
+Starting with v2.3, the script checks for a newer version of `qbtupd.sh` after verifying root privileges and before checking the DietPi installation. This updates the updater script itself. Updating the qBittorrent executable remains a separate menu action with its own confirmations.
+
+- If `curl` is available, the script queries this repository's latest release. With `jq` available to read the response, it uses the release tag and its `qbtupd.sh` asset. If the API cannot be read or supplies no tag, it falls back to the version comment and script on `main`. That fallback can offer changes merged into `main` before a release is published.
+- If a newer version is found, the script asks whether to download and run it. The default is **No**. Declining continues startup with the current version. Without `curl`, or if neither version lookup succeeds, startup continues without a self-update.
+- Before running the download, the script checks that it is non-empty, has a Bash shebang, passes `bash -n`, and declares a `SCRIPT_VERSION` matching the advertised version and newer than the running version. The downloaded script is read as data during version validation; it is not sourced.
+- When running from a writable file, it stages the replacement in the same directory, requires a successful backup named `<script-path>.v<old-version>.bak`, atomically replaces the script, and runs the new version with the original arguments. Download, validation, staging, backup, or replacement failures leave the current script running.
+- When running from a pipe or a non-writable path, it runs the validated download from a temporary file instead of replacing the original file.
+
+Copies older than v2.3 do not have this feature; download a newer release manually to start using it. The self-update does not install missing `curl` or `jq` helpers during startup.
 
 ### Update workflow
 
@@ -120,7 +132,7 @@ sudo bash qbtupd.sh
 
 ## Testing status
 
-The script changes should be checked with `bash -n qbtupd.sh`, the piped-execution/sourcing regression test, ShellCheck, `tests/test_dietpi_software_state.sh`, `tests/test_menu_cancellation.sh`, and `tests/test_status_formatting.sh`, which verifies that INFO, OK, WARN, and FAIL badges have consistent fixed-width labels. Then test in a disposable DietPi environment before using them on a live installation. In particular, test install-first routing, successful DietPi install/reinstall, HTTP failures, malformed metadata, wrong-architecture downloads, paired-config restore, legacy backups without paired configs, configuration changes after restore, config-recovery fallback, the DietPi uninstall command, post-uninstall config/binary purge flows (including invalid confirmation inputs), and service-start failure. Do not assume a successful shell syntax check proves the updater works on every DietPi version.
+The script changes should be checked with `bash -n qbtupd.sh`, the piped-execution/sourcing regression test, ShellCheck, `tests/test_dietpi_software_state.sh`, `tests/test_menu_cancellation.sh`, `tests/test_self_update.sh` (offline self-update validation, failure handling, and execution), and `tests/test_status_formatting.sh`, which verifies that INFO, OK, WARN, and FAIL badges have consistent fixed-width labels. Then test in a disposable DietPi environment before using them on a live installation. In particular, test install-first routing, successful DietPi install/reinstall, HTTP failures, malformed metadata, wrong-architecture downloads, paired-config restore, legacy backups without paired configs, configuration changes after restore, config-recovery fallback, the DietPi uninstall command, post-uninstall config/binary purge flows (including invalid confirmation inputs), and service-start failure. Do not assume a successful shell syntax check proves the updater works on every DietPi version.
 
 ## Upstream project
 
@@ -130,3 +142,43 @@ The script changes should be checked with `bash -n qbtupd.sh`, the piped-executi
 ## Development
 
 Run `bash scripts/check.sh` to check all Bash scripts with syntax checks, ShellCheck, and the test suite. GitHub Actions runs the same command on pushes and pull requests. See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch and pull request workflow.
+
+## Publishing future releases
+
+Use the same numeric version in the script's header, its `SCRIPT_VERSION` constant, and the release tag (with a `v` prefix). For example, a future v2.4 release must contain:
+
+```bash
+# Optimized & Refactored Version v2.4
+readonly SCRIPT_VERSION="2.4"
+```
+
+The tag must be `v2.4`. Use two or three numeric components consistently, such as `2.4` or `2.4.1`; keep prerelease suffixes out of this self-update flow. The constant drives the running version and downloaded-version validation, while the header is used by the `main` fallback. A matching release title alone is insufficient.
+
+### Prepare and publish
+
+1. On a working branch, update both version lines in the root `qbtupd.sh` alongside the changes being released. Update version-specific fixtures and backup assertions in `tests/test_self_update.sh` too: its mocked newer version must stay ahead of the running version. Run `bash scripts/check.sh`, open a pull request to `main`, and wait for its checks to pass before merging. The `main` fallback can discover that version as soon as it is merged.
+2. Wait for **Shell script checks** to pass on the merged `main` commit. Confirm that both version lines are correct and that [.github/workflows/release-asset.yml](.github/workflows/release-asset.yml) is present in that commit. The release workflow uploads the script; it does not run tests or change either version line.
+3. In GitHub [Releases](https://github.com/TeraflopsBH/qbt-update-sh/releases), choose **Draft a new release**. Create a fresh tag, such as `v2.4`, with **Target: main**, and verify that `main` still points to the checked commit. An existing tag already points to a commit; selecting it does not retarget it to current `main`.
+4. Enter a release title and notes. For a stable release intended for self-update discovery, label it **Latest** and leave **Pre-release** unselected. Click **Publish release**. Leave the script upload to Actions.
+5. In [Actions](https://github.com/TeraflopsBH/qbt-update-sh/actions), wait for **Attach release script** to succeed for that tag, including its **Upload qbtupd.sh** step. Then confirm that the release has a `qbtupd.sh` asset uploaded by `github-actions[bot]`. GitHub's automatic source ZIP and tarball are separate downloads.
+
+The workflow runs on `release: published`: saving a draft, pushing a tag alone, or editing release notes does not trigger it. It checks out the release tag through `github.ref_name` and uploads the root `qbtupd.sh` from that commit using `gh release upload`. It does not use files from local version folders or follow later changes to `main`. Its `--clobber` option replaces an existing asset of the same name when the workflow is rerun.
+
+### Verify the attached script
+
+For the example v2.4 release, run these commands from your repository checkout after the upload completes. Substitute the actual tag for future releases:
+
+```bash
+git fetch origin tag v2.4
+verify_dir="$(mktemp -d)"
+git show v2.4:qbtupd.sh > "$verify_dir/tagged-qbtupd.sh"
+curl -fsSL https://github.com/TeraflopsBH/qbt-update-sh/releases/download/v2.4/qbtupd.sh -o "$verify_dir/qbtupd.sh"
+cmp "$verify_dir/tagged-qbtupd.sh" "$verify_dir/qbtupd.sh"
+bash -n "$verify_dir/qbtupd.sh"
+```
+
+`cmp` should exit successfully with no output: this confirms that the asset matches the tagged script byte-for-byte. Check the downloaded file's header and `SCRIPT_VERSION` too; both should say `2.4` for this example. For a Latest release, the `/releases/latest/download/qbtupd.sh` link used in [Usage](#usage) should serve the same asset.
+
+If uploading fails, inspect the failed Actions step and rerun **Attach release script** after fixing the cause. Rerunning the workflow for the same tag should upload the same tagged file. If the tagged script or its version is wrong, fix it through a new pull request and publish a new version and tag. Keep published tags and their script contents unchanged so users get a consistent version.
+
+GitHub's [release guide](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository) describes the release form and labels.
