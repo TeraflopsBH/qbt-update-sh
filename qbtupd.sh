@@ -202,6 +202,7 @@ resolve_script_self_path() {
 check_and_offer_self_update() {
     local latest_tag="" latest_ver="" download_url="" api_json=""
     local self_path="" self_dir="" tmp_script="" backup_script=""
+    local downloaded_ver="" staged_script=""
 
     command -v curl >/dev/null 2>&1 || return 0
 
@@ -230,7 +231,10 @@ check_and_offer_self_update() {
         return 0
     fi
 
-    tmp_script="$(mktemp)"
+    if ! tmp_script="$(mktemp)"; then
+        status_warn "Could not create a temporary file; continuing with v${SCRIPT_VERSION}."
+        return 0
+    fi
     if ! curl -fsSL --connect-timeout 10 --max-time 60 "$download_url" -o "$tmp_script"; then
         rm -f -- "$tmp_script"
         status_warn "Failed to download updater v${latest_ver}; continuing with v${SCRIPT_VERSION}."
@@ -249,14 +253,41 @@ check_and_offer_self_update() {
         return 0
     fi
 
-    chmod 0755 -- "$tmp_script"
+    # Read the declared version as data; never source a downloaded script.
+    downloaded_ver="$(sed -nE 's/^readonly SCRIPT_VERSION="([0-9]+\.[0-9]+(\.[0-9]+)?)"[[:space:]]*$/\1/p' "$tmp_script")"
+    if [[ "$downloaded_ver" != "$latest_ver" ]] || ! version_is_newer "$downloaded_ver" "$SCRIPT_VERSION"; then
+        rm -f -- "$tmp_script"
+        status_warn "Downloaded updater version does not match v${latest_ver}; continuing with v${SCRIPT_VERSION}."
+        return 0
+    fi
 
     if self_path="$(resolve_script_self_path)"; then
         self_dir="$(dirname -- "$self_path")"
         if [[ -w "$self_dir" && ( ! -e "$self_path" || -w "$self_path" ) ]]; then
+            # Stage beside the destination so replacement is a single rename,
+            # even when the download's temporary directory is another filesystem.
+            if ! staged_script="$(mktemp "$self_dir/.qbtupd.XXXXXX")"; then
+                rm -f -- "$tmp_script"
+                status_warn "Could not stage the updater; continuing with v${SCRIPT_VERSION}."
+                return 0
+            fi
+            if ! cp -- "$tmp_script" "$staged_script" || ! chmod 0755 -- "$staged_script"; then
+                rm -f -- "$tmp_script" "$staged_script"
+                status_warn "Could not prepare the updater; continuing with v${SCRIPT_VERSION}."
+                return 0
+            fi
             backup_script="${self_path}.v${SCRIPT_VERSION}.bak"
-            cp -p -- "$self_path" "$backup_script" 2>/dev/null || true
-            mv -f -- "$tmp_script" "$self_path"
+            if ! cp -p -- "$self_path" "$backup_script"; then
+                rm -f -- "$tmp_script" "$staged_script"
+                status_warn "Could not back up the current updater; continuing with v${SCRIPT_VERSION}."
+                return 0
+            fi
+            if ! mv -f -- "$staged_script" "$self_path"; then
+                rm -f -- "$tmp_script" "$staged_script"
+                status_warn "Could not replace the updater; continuing with v${SCRIPT_VERSION}."
+                return 0
+            fi
+            rm -f -- "$tmp_script"
             status_ok "Updated script at $self_path to v${latest_ver} (backup: $backup_script)."
             exec bash -- "$self_path" "$@"
         fi

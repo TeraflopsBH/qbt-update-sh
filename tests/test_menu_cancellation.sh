@@ -16,6 +16,7 @@ export MENU_EVENTS_FILE="$TEST_TMP_DIR/events"
 # responses so the dispatcher can be tested without a DietPi host or /dev/tty.
 print_logo() { :; }
 check_root() { :; }
+check_and_offer_self_update() { :; }
 dietpi_marker_present() { return 0; }
 echo_err() { :; }
 echo_n_err() { :; }
