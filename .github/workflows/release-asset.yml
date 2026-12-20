@@ -15,6 +15,11 @@ jobs:
         with:
           ref: ${{ github.ref_name }}
 
+      - name: Validate release versions
+        env:
+          TAG: ${{ github.ref_name }}
+        run: bash scripts/check-release-version.sh "$TAG" qbtupd.sh
+
       - name: Upload qbtupd.sh
         env:
           GH_TOKEN: ${{ github.token }}
