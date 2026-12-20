@@ -15,6 +15,11 @@ set -o nounset   # Exit on unset variables
 set -o pipefail  # Exit if pipe fails
 
 # Constants
+readonly SCRIPT_VERSION="2.3"
+readonly SCRIPT_REPO="TeraflopsBH/qbt-update-sh"
+readonly SCRIPT_RELEASE_API="https://api.github.com/repos/${SCRIPT_REPO}/releases/latest"
+readonly SCRIPT_RAW_FALLBACK="https://raw.githubusercontent.com/${SCRIPT_REPO}/main/qbtupd.sh"
+
 readonly QBT_SERVICE="qbittorrent.service"
 readonly BIN_PATH="/usr/bin/qbittorrent-nox"
 readonly DIETPI_SERVICES="/boot/dietpi/dietpi-services"
@@ -165,6 +170,103 @@ confirm_action() {
             *) echo_err "${MSG_WY}Please enter y or n. The default is No.${NC}" ;;
         esac
     done
+}
+
+normalize_semver() {
+    local v="${1#v}"
+    v="${v%%[-+]*}"
+    printf '%s\n' "$v"
+}
+
+version_is_newer() {
+    local remote local_v highest
+    remote="$(normalize_semver "$1")"
+    local_v="$(normalize_semver "$2")"
+    [[ -n "$remote" && -n "$local_v" && "$remote" != "$local_v" ]] || return 1
+    highest="$(printf '%s\n%s\n' "$remote" "$local_v" | sort -V | tail -n1)"
+    [[ "$highest" == "$remote" ]]
+}
+
+resolve_script_self_path() {
+    local src="${BASH_SOURCE[0]:-}"
+    if [[ -z "$src" || "$src" == /dev/fd/* || "$src" == /proc/self/fd/* ]]; then
+        return 1
+    fi
+    if command -v readlink >/dev/null 2>&1; then
+        readlink -f -- "$src"
+    else
+        printf '%s\n' "$src"
+    fi
+}
+
+check_and_offer_self_update() {
+    local latest_tag="" latest_ver="" download_url="" api_json=""
+    local self_path="" self_dir="" tmp_script="" backup_script=""
+
+    command -v curl >/dev/null 2>&1 || return 0
+
+    if api_json="$(curl -fsSL --connect-timeout 5 --max-time 15 "$SCRIPT_RELEASE_API" 2>/dev/null)"; then
+        if command -v jq >/dev/null 2>&1; then
+            latest_tag="$(printf '%s' "$api_json" | jq -er '.tag_name // empty' 2>/dev/null || true)"
+        fi
+    fi
+
+    if [[ -n "$latest_tag" ]]; then
+        latest_ver="$(normalize_semver "$latest_tag")"
+        download_url="https://github.com/${SCRIPT_REPO}/releases/download/${latest_tag}/qbtupd.sh"
+    else
+        latest_ver="$(curl -fsSL --connect-timeout 5 --max-time 15 "$SCRIPT_RAW_FALLBACK" 2>/dev/null \
+            | sed -nE 's/^#.*Version v?([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p' | head -n1 || true)"
+        download_url="$SCRIPT_RAW_FALLBACK"
+    fi
+
+    [[ -n "$latest_ver" ]] || return 0
+    version_is_newer "$latest_ver" "$SCRIPT_VERSION" || return 0
+
+    echo_err
+    echo_err "${MSG_IG}A newer updater version is available: ${LYELLOW}v${SCRIPT_VERSION}${NC} -> ${LGREEN}v${latest_ver}${NC}"
+    if ! confirm_action "Download and run qbtupd.sh v${latest_ver} now?"; then
+        echo_err "${MSG_WY}Skipping updater self-update.${NC}"
+        return 0
+    fi
+
+    tmp_script="$(mktemp)"
+    if ! curl -fsSL --connect-timeout 10 --max-time 60 "$download_url" -o "$tmp_script"; then
+        rm -f -- "$tmp_script"
+        status_warn "Failed to download updater v${latest_ver}; continuing with v${SCRIPT_VERSION}."
+        return 0
+    fi
+
+    if [[ ! -s "$tmp_script" ]] || ! head -n1 "$tmp_script" | grep -qE '^#!/(usr/bin/env bash|bin/bash)'; then
+        rm -f -- "$tmp_script"
+        status_warn "Downloaded updater failed header check; continuing with v${SCRIPT_VERSION}."
+        return 0
+    fi
+
+    if ! bash -n "$tmp_script" 2>/dev/null; then
+        rm -f -- "$tmp_script"
+        status_warn "Downloaded updater failed syntax check (bash -n); continuing with v${SCRIPT_VERSION}."
+        return 0
+    fi
+
+    chmod 0755 -- "$tmp_script"
+
+    if self_path="$(resolve_script_self_path)"; then
+        self_dir="$(dirname -- "$self_path")"
+        if [[ -w "$self_dir" && ( ! -e "$self_path" || -w "$self_path" ) ]]; then
+            backup_script="${self_path}.v${SCRIPT_VERSION}.bak"
+            cp -p -- "$self_path" "$backup_script" 2>/dev/null || true
+            mv -f -- "$tmp_script" "$self_path"
+            status_ok "Updated script at $self_path to v${latest_ver} (backup: $backup_script)."
+            exec bash -- "$self_path" "$@"
+            rm -f -- "$self_path" 2>/dev/null || true
+            return 0
+        fi
+    fi
+
+    status_warn "Running from stdin or non-writable path; launching v${latest_ver} from temporary file."
+    exec bash -- "$tmp_script" "$@"
+    rm -f -- "$tmp_script" 2>/dev/null || true
 }
 
 check_root() {
@@ -318,6 +420,7 @@ print_startup_warning() {
     echo_err
     echo_err "${YELLOW}----------------------------------------------------------------------${NC}"
 }
+
 print_update_warning() {
     local current_version="$1"
     local latest_version="$2"
@@ -345,6 +448,7 @@ print_update_warning() {
     echo_err "${YELLOW}----------------------------------------------------------------------${NC}"
     echo_err
 }
+
 print_logo() {
     if command -v clear >/dev/null 2>&1; then
         clear >&2 || true
@@ -435,7 +539,7 @@ get_architecture_interactive() {
 get_libtorrent_version() {
     local choice
     local ver=""
-    
+
     while true; do
         echo_err "${MSG_IG}Please choose the desired ${YELLOW}libtorrent${NC} ${GREEN}version to be installed"
         echo_err "${GREEN}          (if not sure, choose libtorrent 2.1):${NC}\n"
@@ -447,7 +551,7 @@ get_libtorrent_version() {
         echo_err "${YELLOW}          -----------------------------${NC}"
         echo_err
         echo_n_err "\n ${GREEN}Enter choice ${LYELLOW}${BOLD}${ULINE}[1]${NC}${GREEN}, ${LYELLOW}${BOLD}${ULINE}[2]${NC}, ${LYELLOW}${BOLD}${ULINE}[3]${NC}, or ${LYELLOW}${BOLD}${ULINE}[0]${NC}: "
-        
+
         if ! read -r choice < /dev/tty; then
             echo_err "${MSG_WY}Libtorrent selection cancelled (input closed).${NC}"
             return 1
@@ -461,7 +565,7 @@ get_libtorrent_version() {
             *)    echo_err "\n${MSG_WY}Invalid choice.${NC}\n" ;;
         esac
     done
-    
+
     echo_err "\n${MSG_IG}Chosen libtorrent version: ${LYELLOW} $ver ${NC}\n"
     echo "$ver"
 }
@@ -469,7 +573,7 @@ get_libtorrent_version() {
 manage_backups() {
     local current_backup="$1"
     local backups=()
-    
+
     # Expand the backup glob safely; a missing match must not become a literal filename.
     local backup_files=()
     local line b size i
@@ -502,7 +606,7 @@ manage_backups() {
     echo_err "           0. ${LCYAN}Skip cleanup and return to main menu${NC}"
     echo_err "          ${YELLOW}-----------------------------------------${NC}"
     echo_n_err "\n${GREEN}Enter choice ${LYELLOW}${BOLD}${ULINE}[1]${NC}: "
-    
+
     local choice
     read -r choice < /dev/tty || choice="1"
     choice=${choice:-1}
@@ -547,28 +651,21 @@ dietpi_qbt_software_state() {
     parse_dietpi_qbt_software_state "$output"
 }
 
-# Parse both current DietPi output (e.g. "qbittorrent|2|...") and legacy
-# numeric/display formats (e.g. "46|2|..." or "ID 46 | =2 | ...").
-# State 2 means installed; state 0 means not installed.
 parse_dietpi_qbt_software_state() {
     local output="$1" line
     while IFS= read -r line || [[ -n "$line" ]]; do
-        # Current DietPi uses named software IDs in machine-readable output.
         if [[ "$line" =~ ^[[:space:]]*qbittorrent([[:space:]]+DISABLED)?\|([0-9]+)\| ]]; then
             printf '%s\n' "${BASH_REMATCH[2]}"
             return 0
         fi
-        # Older machine-readable output used numeric software IDs.
         if [[ "$line" =~ ^[[:space:]]*46([[:space:]]+DISABLED)?\|([0-9]+)\| ]]; then
             printf '%s\n' "${BASH_REMATCH[2]}"
             return 0
         fi
-        # Older human-readable output used "ID 46 | =2 | ..." (or "id").
         if [[ "$line" =~ ^[[:space:]]*[iI][dD][[:space:]]+46[[:space:]]*\|[[:space:]]*=?([0-9]+)[[:space:]]*\| ]]; then
             printf '%s\n' "${BASH_REMATCH[1]}"
             return 0
         fi
-        # Also accept a plain numeric row in older/alternate output.
         if [[ "$line" =~ ^[[:space:]]*46[[:space:]]*\|[[:space:]]*=?([0-9]+)[[:space:]]*\| ]]; then
             printf '%s\n' "${BASH_REMATCH[1]}"
             return 0
@@ -678,9 +775,6 @@ save_qbt_config_backup() {
     printf '%s\n' "$destination"
 }
 
-# Each updater executable backup is named qbittorrent-nox.<ID>.bak. New updates
-# store the matching pre-update qBittorrent.conf as qBittorrent.conf.<ID>.bak.
-# Older executable backups may not have a paired config snapshot.
 config_snapshot_for_binary() {
     local binary_backup="$1" config_dir="${2:-$CONFIG_BACKUP_DIR}"
     local name snapshot_id candidate
@@ -1076,6 +1170,7 @@ get_main_menu_choice() {
     echo_err "${DB_MAGENTA}                       QBITTORRENT UPDATER MENU                        ${NC}"
     echo_err "${YELLOW}======================================================================${NC}"
     echo_err
+    echo_err "  Updater version   : ${LCYAN}v${SCRIPT_VERSION}${NC}"
     echo_err "  Installed version : ${LYELLOW}$current_version${NC}"
     echo_err "  Service status    : ${LCYAN}$service_status${NC}"
     echo_err "  DietPi software   : ${LCYAN}$software_display${NC}"
@@ -1083,9 +1178,6 @@ get_main_menu_choice() {
     echo_err
     echo_err "${YELLOW}----------------------------------------------------------------------${NC}"
 
-    # Never offer an update until both the binary and service are present.
-    # For an absent or incomplete installation, offer DietPi repair/install,
-    # optional backup purging when artifacts exist, and Exit.
     if [[ "$component_mode" != "present" ]]; then
         if [[ "$component_mode" == "absent" ]]; then
             echo_err "  qBittorrent executable and service are both missing."
@@ -1160,6 +1252,7 @@ get_main_menu_choice() {
         echo_err "${MSG_WY}Invalid selection. Choose a listed option.${NC}"
     done
 }
+
 print_restore_warning() {
     local selected_path="$1" selected_version="$2" current_version="$3" target_existed="$4" config_snapshot="$5" config_paired="$6"
     echo_err
@@ -1500,7 +1593,6 @@ uninstall_qbittorrent() {
         if systemctl is-active --quiet "$QBT_SERVICE"; then was_active=1; fi
         config_path="$(resolve_qbt_config_path 2>/dev/null || true)"
     else
-        # DietPi documents this as the default qBittorrent profile path.
         config_path="/home/qbittorrent/.config/qBittorrent/qBittorrent.conf"
         [[ -s "$config_path" ]] || config_path=""
     fi
@@ -1653,8 +1745,6 @@ perform_update() {
         aarch64:*aarch64*|x86_64:*x86-64*|armv7:*ARM*|armhf:*ARM*) ;;
         *) echo_err "${MSG_WR}Downloaded ELF architecture does not match requested '$expected_arch' artifact: $file_description. Existing executable was not changed.${NC}"; exit 1 ;;
     esac
-    # curl creates downloads as non-executable files by default. Set the
-    # executable bit before running the candidate's --version self-test.
     if ! chmod 755 "$download_path"; then
         echo_err "${MSG_WR}Could not mark the candidate executable for validation. Existing executable was not changed.${NC}"
         exit 1
@@ -1764,8 +1854,6 @@ run_update_workflow() {
     fi
     check_internet
 
-    # The main menu only returns "update" when both components exist. Keep
-    # this independent guard in case the installation changes after selection.
     status_info "Rechecking the qBittorrent installation..."
     local binary_exists=0 unit_exists=0
     [[ -f "$BIN_PATH" && -x "$BIN_PATH" ]] && binary_exists=1
@@ -1869,6 +1957,7 @@ main() {
     if command -v sleep >/dev/null 2>&1; then sleep 1; fi
 
     check_root
+    check_and_offer_self_update "$@"
 
     status_info "Checking for a DietPi installation..."
     if dietpi_marker_present; then
@@ -1888,8 +1977,6 @@ main() {
                 ;;
             install)
                 if install_qbittorrent_via_dietpi; then
-                    # Installation is a separate step. Show the menu again and
-                    # require a separate user choice before beginning an update.
                     continue
                 else
                     operation_status=$?
@@ -1931,7 +2018,6 @@ main() {
                 fi
                 ;;
             restore)
-                # Restore is local; it does not need GitHub access.
                 if ensure_dependencies restore; then
                     restore_backup
                     echo_err "${MSG_IG}Returning to main menu.${NC}"
@@ -1980,10 +2066,6 @@ main() {
     done
 }
 
-
-# When executed from a file, run normally. When Bash reads this script from stdin
-# (for example, curl ... | sudo bash), BASH_SOURCE[0] is empty. Keep the
-# non-empty/different case sourced so tests and callers can load our functions.
 if [[ "${BASH_SOURCE[0]:-}" == "$0" || -z "${BASH_SOURCE[0]:-}" ]]; then
     main "$@"
 fi
