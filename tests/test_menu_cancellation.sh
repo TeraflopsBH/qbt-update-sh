@@ -17,6 +17,7 @@ export MENU_EVENTS_FILE="$TEST_TMP_DIR/events"
 print_logo() { :; }
 check_root() { :; }
 check_and_offer_self_update() { :; }
+refresh_available_qbt_version() { :; }
 dietpi_marker_present() { return 0; }
 echo_err() { :; }
 echo_n_err() { :; }

@@ -68,6 +68,11 @@ readonly MSG_FAIL=" ${BADGE_RED}[ FAIL ]${NC} - ${LRED}"
 # SYSTEM FUNCTIONS
 ################################################################
 
+LATEST_SCRIPT_VERSION="Unavailable (not checked)"
+LATEST_SCRIPT_SOURCE="GitHub"
+LATEST_QBT_VERSION="Unavailable (not checked)"
+QBT_VERSION_CHECKED_AT=-1
+
 TMP_DIR=""
 BACKUP_FILE=""
 STAGED_PATH=""
@@ -205,6 +210,7 @@ check_and_offer_self_update() {
     local downloaded_ver="" staged_script=""
 
     if ! ensure_dependencies self-update; then
+        LATEST_SCRIPT_VERSION="Unavailable (missing helpers)"
         status_warn "Skipping updater self-update; continuing with the current version."
         return 0
     fi
@@ -215,16 +221,22 @@ check_and_offer_self_update() {
         fi
     fi
 
+    LATEST_SCRIPT_SOURCE="GitHub release"
     if [[ -n "$latest_tag" ]]; then
         latest_ver="$(normalize_semver "$latest_tag")"
         download_url="https://github.com/${SCRIPT_REPO}/releases/download/${latest_tag}/qbtupd.sh"
     else
+        LATEST_SCRIPT_SOURCE="main fallback"
         latest_ver="$(curl -fsSL --connect-timeout 5 --max-time 15 "$SCRIPT_RAW_FALLBACK" 2>/dev/null \
             | sed -nE 's/^readonly SCRIPT_VERSION="([0-9]+\.[0-9]+(\.[0-9]+)?)"[[:space:]]*$/\1/p' || true)"
         download_url="$SCRIPT_RAW_FALLBACK"
     fi
 
-    [[ -n "$latest_ver" ]] || return 0
+    if [[ ! "$latest_ver" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+        LATEST_SCRIPT_VERSION="Unavailable (lookup failed)"
+        return 0
+    fi
+    LATEST_SCRIPT_VERSION="v$latest_ver"
     version_is_newer "$latest_ver" "$SCRIPT_VERSION" || return 0
 
     echo_err
@@ -1183,6 +1195,44 @@ install_qbittorrent_via_dietpi() {
     return 0
 }
 
+qbt_version_from_metadata() {
+    local version
+    version="$(printf '%s' "$1" | jq -er '.qbittorrent | strings | select(length > 0)')" || return 1
+    [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?([.-][0-9A-Za-z.+-]+)?$ ]] || return 1
+    printf '%s\n' "$version"
+}
+
+refresh_available_qbt_version() {
+    local metadata version
+    if ! command -v curl >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+        LATEST_QBT_VERSION="Unavailable (missing helpers)"
+        QBT_VERSION_CHECKED_AT=-1
+        return 0
+    fi
+    # Cache the optional menu lookup in the parent shell. The update workflow
+    # always fetches fresh metadata again before its final confirmation.
+    if (( QBT_VERSION_CHECKED_AT >= 0 && SECONDS - QBT_VERSION_CHECKED_AT < 300 )); then
+        return 0
+    fi
+    QBT_VERSION_CHECKED_AT=$SECONDS
+    if metadata="$(curl -fsSL --connect-timeout 3 --max-time 8 "$VERSION_JSON_URL" 2>/dev/null)" &&
+       version="$(qbt_version_from_metadata "$metadata" 2>/dev/null)"; then
+        LATEST_QBT_VERSION="$version"
+    else
+        LATEST_QBT_VERSION="Unavailable (lookup failed)"
+    fi
+}
+
+print_version_summary() {
+    local installed_version="$1"
+    echo_err "  Running updater       : ${LCYAN}v${SCRIPT_VERSION}${NC}"
+    echo_err "  Available updater     : ${LGREEN}${LATEST_SCRIPT_VERSION}${NC} (${LATEST_SCRIPT_SOURCE})"
+    echo_err "  Installed qBittorrent  : ${LYELLOW}${installed_version}${NC}"
+    echo_err "  Available qBittorrent  : ${LGREEN}${LATEST_QBT_VERSION}${NC} (GitHub static builds)"
+    echo_err "  Binary source: userdocs/qbittorrent-nox-static"
+    echo_err "  Availability is cached for up to 5 minutes; Update rechecks before confirmation."
+}
+
 get_main_menu_choice() {
     local backup_count config_backup_count current_version="UNKNOWN" current_output="" service_status="Unknown"
     local software_state software_display choice next_choice=2
@@ -1220,8 +1270,7 @@ get_main_menu_choice() {
     echo_err "${DB_MAGENTA}                       QBITTORRENT UPDATER MENU                        ${NC}"
     echo_err "${YELLOW}======================================================================${NC}"
     echo_err
-    echo_err "  Updater version   : ${LCYAN}v${SCRIPT_VERSION}${NC}"
-    echo_err "  Installed version : ${LYELLOW}$current_version${NC}"
+    print_version_summary "$current_version"
     echo_err "  Service status    : ${LCYAN}$service_status${NC}"
     echo_err "  DietPi software   : ${LCYAN}$software_display${NC}"
     echo_err "  Local backups     : ${LCYAN}$backup_count${NC}"
@@ -1926,8 +1975,12 @@ run_update_workflow() {
     local json_data
     json_data=$(fetch_release_data)
     local latest_ver
-    if ! latest_ver="$(printf '%s' "$json_data" | jq -er '.qbittorrent | strings | select(length > 0)')"; then echo_err "${MSG_WR}Metadata is missing a qBittorrent version. Aborting before stopping the service.${NC}"; exit 1; fi
-    if [[ ! "$latest_ver" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?([.-][0-9A-Za-z.+-]+)?$ ]]; then echo_err "${MSG_WR}Unexpected qBittorrent version format: '$latest_ver'. Aborting.${NC}"; exit 1; fi
+    if ! latest_ver="$(qbt_version_from_metadata "$json_data")"; then
+        echo_err "${MSG_WR}Metadata has a missing or invalid qBittorrent version. Aborting before stopping the service.${NC}"
+        exit 1
+    fi
+    LATEST_QBT_VERSION="$latest_ver"
+    QBT_VERSION_CHECKED_AT=$SECONDS
     local current_ver="UNKNOWN" current_output=""
     if current_output="$("$BIN_PATH" --version 2>&1)"; then
         current_ver="$(printf '%s\n' "$current_output" | grep -Eo '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n1 || true)"
@@ -2020,6 +2073,7 @@ main() {
 
     local action operation_status
     while true; do
+        refresh_available_qbt_version
         action="$(get_main_menu_choice)"
         case "$action" in
             exit)
