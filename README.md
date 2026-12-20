@@ -25,7 +25,7 @@ All user cancellations return to the main menu without applying the cancelled ac
 Starting with v2.3, the script checks for a newer version of `qbtupd.sh` after verifying root privileges and the DietPi installation. This updates the updater script itself. Updating the qBittorrent executable remains a separate menu action with its own confirmations.
 
 - Before checking for updates, the script checks its required helpers, including `curl` and `jq`. If any are missing, the existing dependency installer lists the missing commands and packages and asks permission to install them with APT. It uses `apt-get update` followed by `apt-get install --no-install-recommends --no-upgrade` for missing packages, then verifies the commands again. Declining installation or an installation failure skips self-update and continues to the menu with the current script; local restore remains available without network helpers.
-- With the required helpers available, the script queries this repository's latest release. With `jq` available to read the response, it uses the release tag and its `qbtupd.sh` asset. If the API cannot be read or supplies no tag, it falls back to the version comment and script on `main`. That fallback can offer changes merged into `main` before a release is published.
+- With the required helpers available, the script queries this repository's latest release. With `jq` available to read the response, it uses the release tag and its `qbtupd.sh` asset. If the API cannot be read or supplies no tag, it falls back to the `SCRIPT_VERSION` declaration and script on `main`. That fallback can offer changes merged into `main` before a release is published.
 - If a newer version is found, the script asks whether to download and run it. The default is **No**. Declining continues startup with the current version. If neither version lookup succeeds, startup continues without a self-update.
 - Before running the download, the script checks that it is non-empty, has a Bash shebang, passes `bash -n`, and declares a `SCRIPT_VERSION` matching the advertised version and newer than the running version. The downloaded script is read as data during version validation; it is not sourced.
 - When running from a writable file, it stages the replacement in the same directory, requires a successful backup named `<script-path>.v<old-version>.bak`, atomically replaces the script, and runs the new version with the original arguments. Download, validation, staging, backup, or replacement failures leave the current script running.
@@ -146,28 +146,32 @@ Run `bash scripts/check.sh` to check all Bash scripts with syntax checks, ShellC
 
 ## Publishing future releases
 
-Use the same numeric version in the script's header, its `SCRIPT_VERSION` constant, and the release tag (with a `v` prefix). For example, a future v2.5 release must contain:
+Change the version in **one place**: `SCRIPT_VERSION` near the top of the root `qbtupd.sh`. For example:
 
 ```bash
-# Optimized & Refactored Version v2.5
 readonly SCRIPT_VERSION="2.5"
 ```
 
-The tag must be `v2.5`. Use two or three numeric components consistently, such as `2.5` or `2.5.1`; keep prerelease suffixes out of this self-update flow. The constant drives the running version and downloaded-version validation, while the header is used by the `main` fallback. A matching release title alone is insufficient.
+Use two or three numeric components, such as `2.5` or `2.5.1`. The startup banner and menu display this value, the `main` self-update fallback reads it, the self-update tests calculate newer mock versions and backup names from it, and the release workflow derives the tag from it. The source comment points to the constant instead of repeating the version number. No test fixtures or generated header need manual version edits.
 
-### Prepare and publish
+### Publish with Run workflow
 
-1. On a working branch, update both version lines in the root `qbtupd.sh` alongside the changes being released. Update version-specific fixtures and backup assertions in `tests/test_self_update.sh` too: its mocked newer version must stay ahead of the running version. Run `bash scripts/check.sh`, open a pull request to `main`, and wait for its checks to pass before merging. The `main` fallback can discover that version as soon as it is merged.
-2. Wait for **Shell script checks** to pass on the merged `main` commit. Confirm that both version lines are correct and that [.github/workflows/release-asset.yml](.github/workflows/release-asset.yml) is present in that commit. The release workflow requires the tag, version header, and `SCRIPT_VERSION` to match before uploading. It does not run the full test suite or change either version line.
-3. In GitHub [Releases](https://github.com/TeraflopsBH/qbt-update-sh/releases), choose **Draft a new release**. Create a fresh tag, such as `v2.5`, with **Target: main**, and verify that `main` still points to the checked commit. An existing tag already points to a commit; selecting it does not retarget it to current `main`.
-4. Enter a release title and notes. For a stable release intended for self-update discovery, label it **Latest** and leave **Pre-release** unselected. Click **Publish release**. Leave the script upload to Actions.
-5. In [Actions](https://github.com/TeraflopsBH/qbt-update-sh/actions), wait for **Attach release script** to succeed for that tag, including its **Validate release versions** and **Upload qbtupd.sh** steps. Then confirm that the release has a `qbtupd.sh` asset uploaded by `github-actions[bot]`. GitHub's automatic source ZIP and tarball are separate downloads.
+1. Change `SCRIPT_VERSION` on a working branch alongside the changes to release. Run `bash scripts/check.sh`, open a pull request to `main`, and merge after checks pass. The self-update fallback can discover the new version as soon as it is merged.
+2. In GitHub **Actions → Attach release script → Run workflow**, choose **main** and run it. There is no version input. The workflow checks out `main`, reads `SCRIPT_VERSION`, validates the derived tag, and runs syntax checks, ShellCheck, and the test suite before publishing.
+3. The workflow creates the matching tag and Latest release from the exact commit it checked, generates release notes, and uploads that commit's root `qbtupd.sh`. It uploads directly in the same run, so it does not depend on its own release creation triggering another workflow.
+4. Wait for the whole run, including **Upload qbtupd.sh**, to succeed. Confirm that the release has a `qbtupd.sh` asset uploaded by `github-actions[bot]`. GitHub's source ZIP and tarball are separate downloads. You can edit the release notes afterward.
 
-The workflow runs on `release: published`: saving a draft, pushing a tag alone, or editing release notes does not trigger it. It checks out the release tag through `github.ref_name` and uploads the root `qbtupd.sh` from that commit using `gh release upload`. Before uploading, `scripts/check-release-version.sh` requires a numeric `vMAJOR.MINOR` or `vMAJOR.MINOR.PATCH` tag, exactly one matching version header, and exactly one matching `readonly SCRIPT_VERSION` declaration. Missing, duplicate, or mismatched versions fail the job and skip the upload. It does not use files from local version folders or follow later changes to `main`. Its `--clobber` option replaces an existing asset of the same name when the workflow is rerun.
+If the derived tag already points to a different commit, publication fails: bump `SCRIPT_VERSION` for a new release instead of moving a published tag. If the tag already points to the checked commit, rerunning can finish an interrupted publication or retry the upload. No script version or existing tag is rewritten by the workflow.
+
+### Publishing through the release form
+
+You can still use **Releases → Draft a new release**. Create a fresh tag matching the constant with a `v` prefix (for example, `v2.5` for `SCRIPT_VERSION="2.5"`) and target the checked `main` commit. For a stable release, mark it **Latest**, leave **Pre-release** unselected, and publish. The `release: published` workflow checks out that tag, verifies that it matches the constant, runs the checks, and attaches the script. A mismatch or missing/duplicate version declaration fails the job and skips upload.
+
+Saving a draft, pushing a tag alone, or editing release notes does not trigger the publication workflow. Both publication paths use the script from the checked commit, never local version folders or later changes to `main`. The upload's `--clobber` option replaces an existing asset of the same name on retry.
 
 ### Verify the attached script
 
-For the example v2.5 release, run these commands from your repository checkout after the upload completes. Substitute the actual tag for future releases:
+For a v2.5 release, run these commands from your repository checkout after the upload completes. Substitute the actual tag for future releases:
 
 ```bash
 git fetch origin tag v2.5
@@ -175,11 +179,9 @@ verify_dir="$(mktemp -d)"
 git show v2.5:qbtupd.sh > "$verify_dir/tagged-qbtupd.sh"
 curl -fsSL https://github.com/TeraflopsBH/qbt-update-sh/releases/download/v2.5/qbtupd.sh -o "$verify_dir/qbtupd.sh"
 cmp "$verify_dir/tagged-qbtupd.sh" "$verify_dir/qbtupd.sh"
-bash -n "$verify_dir/qbtupd.sh"
+bash scripts/check-release-version.sh v2.5 "$verify_dir/qbtupd.sh"
 ```
 
-`cmp` should exit successfully with no output: this confirms that the asset matches the tagged script byte-for-byte. Check the downloaded file's header and `SCRIPT_VERSION` too; both should say `2.5` for this example. For a Latest release, the `/releases/latest/download/qbtupd.sh` link used in [Usage](#usage) should serve the same asset.
+`cmp` should exit successfully with no output: the asset matches the tagged script byte-for-byte. The version check verifies that the downloaded constant matches the tag without executing the candidate. For a Latest release, the `/releases/latest/download/qbtupd.sh` link used in [Usage](#usage) should serve the same asset.
 
-If uploading fails, inspect the failed Actions step and rerun **Attach release script** after fixing the cause. Rerunning the workflow for the same tag should upload the same tagged file. If the tagged script or its version is wrong, fix it through a new pull request and publish a new version and tag. Keep published tags and their script contents unchanged so users get a consistent version.
-
-GitHub's [release guide](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository) describes the release form and labels.
+If the tagged script or its version is wrong, fix it through a new pull request and publish a new version. Keep published tags and their script contents unchanged so users get a consistent version.
