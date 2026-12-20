@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # qBitTorrent Updater for DietPi by TeraflopsBH
-# Optimized & Refactored Version v2.2
+# Optimized & Refactored Version v2.3
 
 # GitHub Repository: https://github.com/TeraflopsBH/qbt-update-sh
 
