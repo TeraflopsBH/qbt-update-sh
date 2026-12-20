@@ -20,7 +20,7 @@ run_case() {
         installed=0
         # Simulate missing commands without changing PATH or calling real APT.
         # Called through command -v in the sourced dependency installer.
-        # shellcheck disable=SC2317
+        # shellcheck disable=SC2317,SC2329
         command() {
             if [[ "$1" == -v ]]; then
                 printf '%s\n' "$2" >> "$case_dir/command-checks"

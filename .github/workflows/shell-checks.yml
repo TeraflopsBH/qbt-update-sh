@@ -36,3 +36,21 @@ jobs:
 
       - name: Check all Bash scripts and run tests
         run: bash scripts/check.sh
+
+  latest-runner-checks:
+    name: Latest runner compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends shellcheck
+
+      - name: Check all Bash scripts and run tests
+        run: bash scripts/check.sh
