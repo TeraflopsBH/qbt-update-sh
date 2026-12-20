@@ -1,5 +1,13 @@
 # qBitTorrent Updater (`qbt-update-sh`)
 
+
+For quick run of the latest version of the script, execute in terminal:
+```bash
+curl -fsSL https://github.com/TeraflopsBH/qbt-update-sh/releases/download/latest/qbtupd.sh | bash
+```
+New users are advised to read this document, or jump to the [usage section](#usage), for more installation related details.
+
+
 ## Overview
 
 A Bash updater for `qbittorrent-nox` on DietPi. It downloads the static executable published by [userdocs/qbittorrent-nox-static](https://github.com/userdocs/qbittorrent-nox-static), allowing users to install a newer upstream build than may be available from the distribution package.
@@ -101,8 +109,12 @@ sudo bash qbtupd.sh
 
 ### Option 2: run directly from a pipe
 
-After reviewing the source, you can also execute the current `main`-branch script directly from standard input:
+Execute the current `main`-branch script directly from standard input:
 
+```bash
+curl -fsSL https://github.com/TeraflopsBH/qbt-update-sh/releases/download/latest/qbtupd.sh | bash
+```
+or alternative:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/TeraflopsBH/qbt-update-sh/main/qbtupd.sh | sudo bash
 ```
@@ -133,57 +145,3 @@ sudo bash qbtupd.sh
 - Automatic rollback is best-effort. If the service was active before the update, the script attempts to restart it after rollback; if it was inactive, the script leaves it stopped.
 - Keep a separate backup of important system configuration; executable rollback does not reverse unrelated system or configuration changes.
 
-## Testing status
-
-The script changes should be checked with `bash -n qbtupd.sh`, the piped-execution/sourcing regression test, ShellCheck, `tests/test_dietpi_software_state.sh`, `tests/test_menu_cancellation.sh`, `tests/test_self_update.sh` (offline self-update validation, failure handling, and execution), and `tests/test_status_formatting.sh`, which verifies that INFO, OK, WARN, and FAIL badges have consistent fixed-width labels. Then test in a disposable DietPi environment before using them on a live installation. In particular, test install-first routing, successful DietPi install/reinstall, HTTP failures, malformed metadata, wrong-architecture downloads, paired-config restore, legacy backups without paired configs, configuration changes after restore, config-recovery fallback, the DietPi uninstall command, post-uninstall config/binary purge flows (including invalid confirmation inputs), and service-start failure. Do not assume a successful shell syntax check proves the updater works on every DietPi version.
-
-## Upstream project
-
-- [userdocs/qbittorrent-nox-static](https://github.com/userdocs/qbittorrent-nox-static)
-- [This repository](https://github.com/TeraflopsBH/qbt-update-sh)
-
-## Development
-
-Run `bash scripts/check.sh` to check all Bash scripts with syntax checks, ShellCheck, and the test suite. GitHub Actions runs the same command on pushes and pull requests. See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch and pull request workflow.
-
-## Publishing future releases
-
-Change the version in **one place**: `SCRIPT_VERSION` near the top of the root `qbtupd.sh`. For example:
-
-```bash
-readonly SCRIPT_VERSION="2.5"
-```
-
-Use two or three numeric components, such as `2.5` or `2.5.1`. The startup banner and menu display this value, the `main` self-update fallback reads it, the self-update tests calculate newer mock versions and backup names from it, and the release workflow derives the tag from it. The source comment points to the constant instead of repeating the version number. No test fixtures or generated header need manual version edits.
-
-### Publish with Run workflow
-
-1. Change `SCRIPT_VERSION` on a working branch alongside the changes to release. Run `bash scripts/check.sh`, open a pull request to `main`, and merge after checks pass. The self-update fallback can discover the new version as soon as it is merged.
-2. In GitHub **Actions → Attach release script → Run workflow**, choose **main** and run it. There is no version input. The workflow checks out `main`, reads `SCRIPT_VERSION`, validates the derived tag, and runs syntax checks, ShellCheck, and the test suite before publishing.
-3. The workflow creates the matching tag and Latest release from the exact commit it checked, generates release notes, and uploads that commit's root `qbtupd.sh`. It uploads directly in the same run, so it does not depend on its own release creation triggering another workflow.
-4. Wait for the whole run, including **Upload qbtupd.sh**, to succeed. Confirm that the release has a `qbtupd.sh` asset uploaded by `github-actions[bot]`. GitHub's source ZIP and tarball are separate downloads. You can edit the release notes afterward.
-
-If the derived tag already points to a different commit, publication fails: bump `SCRIPT_VERSION` for a new release instead of moving a published tag. If the tag already points to the checked commit, rerunning can finish an interrupted publication or retry the upload. No script version or existing tag is rewritten by the workflow.
-
-### Publishing through the release form
-
-You can still use **Releases → Draft a new release**. Create a fresh tag matching the constant with a `v` prefix (for example, `v2.5` for `SCRIPT_VERSION="2.5"`) and target the checked `main` commit. For a stable release, mark it **Latest**, leave **Pre-release** unselected, and publish. The `release: published` workflow checks out that tag, verifies that it matches the constant, runs the checks, and attaches the script. A mismatch or missing/duplicate version declaration fails the job and skips upload.
-
-Saving a draft, pushing a tag alone, or editing release notes does not trigger the publication workflow. Both publication paths use the script from the checked commit, never local version folders or later changes to `main`. The upload's `--clobber` option replaces an existing asset of the same name on retry.
-
-### Verify the attached script
-
-For a v2.5 release, run these commands from your repository checkout after the upload completes. Substitute the actual tag for future releases:
-
-```bash
-git fetch origin tag v2.5
-verify_dir="$(mktemp -d)"
-git show v2.5:qbtupd.sh > "$verify_dir/tagged-qbtupd.sh"
-curl -fsSL https://github.com/TeraflopsBH/qbt-update-sh/releases/download/v2.5/qbtupd.sh -o "$verify_dir/qbtupd.sh"
-cmp "$verify_dir/tagged-qbtupd.sh" "$verify_dir/qbtupd.sh"
-bash scripts/check-release-version.sh v2.5 "$verify_dir/qbtupd.sh"
-```
-
-`cmp` should exit successfully with no output: the asset matches the tagged script byte-for-byte. The version check verifies that the downloaded constant matches the tag without executing the candidate. For a Latest release, the `/releases/latest/download/qbtupd.sh` link used in [Usage](#usage) should serve the same asset.
-
-If the tagged script or its version is wrong, fix it through a new pull request and publish a new version. Keep published tags and their script contents unchanged so users get a consistent version.
