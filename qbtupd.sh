@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # qBitTorrent Updater for DietPi by TeraflopsBH
-# Optimized & Refactored Version v2.3
+# Optimized & Refactored Version v2.4
 
 # GitHub Repository: https://github.com/TeraflopsBH/qbt-update-sh
 
@@ -15,7 +15,7 @@ set -o nounset   # Exit on unset variables
 set -o pipefail  # Exit if pipe fails
 
 # Constants
-readonly SCRIPT_VERSION="2.3"
+readonly SCRIPT_VERSION="2.4"
 readonly SCRIPT_REPO="TeraflopsBH/qbt-update-sh"
 readonly SCRIPT_RELEASE_API="https://api.github.com/repos/${SCRIPT_REPO}/releases/latest"
 readonly SCRIPT_RAW_FALLBACK="https://raw.githubusercontent.com/${SCRIPT_REPO}/main/qbtupd.sh"
