@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # qBitTorrent Updater for DietPi by TeraflopsBH
-# Optimized & Refactored Version v2.2
+# Optimized & Refactored Version v2.3
 
 # GitHub Repository: https://github.com/TeraflopsBH/qbt-update-sh
 
@@ -259,14 +259,11 @@ check_and_offer_self_update() {
             mv -f -- "$tmp_script" "$self_path"
             status_ok "Updated script at $self_path to v${latest_ver} (backup: $backup_script)."
             exec bash -- "$self_path" "$@"
-            rm -f -- "$self_path" 2>/dev/null || true
-            return 0
         fi
     fi
 
     status_warn "Running from stdin or non-writable path; launching v${latest_ver} from temporary file."
     exec bash -- "$tmp_script" "$@"
-    rm -f -- "$tmp_script" 2>/dev/null || true
 }
 
 check_root() {
