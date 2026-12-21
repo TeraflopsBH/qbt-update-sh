@@ -1,6 +1,6 @@
 # qBitTorrent Updater (`qbt-update-sh`)
 
-> **Note:** This script currently covers `aarch64`and `x86_64` architectures, since the most nowadays DietPi installations are based on them. I have no devices based on the other architectures [userdocs/qbittorrent-nox-static](https://github.com/userdocs/qbittorrent-nox-static) covers in their releases, so I am not able to test the script functionality.
+> **Note:** This script currently covers `aarch64` and `x86_64` architectures, which the most nowadays DietPi installations use. I have no hosts based on the other architectures [userdocs/qbittorrent-nox-static](https://github.com/userdocs/qbittorrent-nox-static) covers in their releases, so I am not able to adapt and test the script functionality for them at the moment.
 
 <br>
 
