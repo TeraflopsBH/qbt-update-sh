@@ -1,11 +1,11 @@
 # qBitTorrent Updater (`qbt-update-sh`)
 
 
-For quick run of the latest version of the script, execute in terminal:
+To run the latest version of the script, execute in terminal:
 ```bash
 curl -fsSL https://github.com/TeraflopsBH/qbt-update-sh/releases/download/latest/qbtupd.sh | bash
 ```
-New users are advised to read this document, or jump to the [usage section](#usage), for more installation related details.
+New users are strongly advised to read this document, or jump to the [usage section](#usage), for more installation related details.
 
 
 ## Overview
