@@ -1,19 +1,25 @@
 # qBitTorrent Updater (`qbt-update-sh`)
 
+> **Note:** This script currently covers `aarch64` and `x86_64` architectures, which the most nowadays DietPi installations use. I have no hosts based on the other architectures [userdocs/qbittorrent-nox-static](https://github.com/userdocs/qbittorrent-nox-static) covers in their releases, so I am not able to adapt and test the script functionality for them at the moment.
 
-For quick run of the latest version of the script, execute in terminal:
+<br>
+
+## Quick-run
+
+To run the latest version of the script, execute in terminal:
 ```bash
 curl -fsSL https://github.com/TeraflopsBH/qbt-update-sh/releases/download/latest/qbtupd.sh | bash
 ```
-New users are advised to read this document, or jump to the [usage section](#usage), for more installation related details.
-
+New users are strongly advised to read this document. Jump to the [usage section](#usage), for more installation related details.
+<br><br>
 
 ## Overview
 
-A Bash updater for `qbittorrent-nox` on DietPi. It downloads the static executable published by [userdocs/qbittorrent-nox-static](https://github.com/userdocs/qbittorrent-nox-static), allowing users to install a newer upstream build than may be available from the distribution package.
+`qbt-update-sh` is a BASH updater script for the default `qbittorrent-nox` on DietPi. It downloads the static executable published by [userdocs/qbittorrent-nox-static](https://github.com/userdocs/qbittorrent-nox-static), allowing users to install and/or update to a newer upstream build than may be available from the distribution package.
 
-**This script replaces the executable installed at `/usr/bin/qbittorrent-nox`. Review the source before running it, and keep a separate backup of important system configuration.** This project is a work in progress.
+**This script replaces the executable installed at `/usr/bin/qbittorrent-nox`, keeping backup of both config and binary executable. Read [recovery notes](#recovery-notes) for details.**
 
+<br><br>
 ## What the updater does
 
 On launch, the script verifies root privileges, checks for the DietPi marker, and offers an optional [updater self-update](#updater-self-update). It reads DietPi's machine-readable software list and checks the qBittorrent executable and systemd service before offering any update:
@@ -29,7 +35,7 @@ The menu shows the running and available updater versions, installed and availab
 The optional binary-version lookup has an 8-second timeout and is cached for up to five minutes. If helpers, network access, or valid metadata are unavailable, the menu explicitly shows that availability could not be determined and still permits local recovery. Choosing Update fetches fresh metadata and shows installed → target versions again before final confirmation. If DietPi cannot verify the software state, restore and uninstall are disabled rather than guessing from leftover files.
 
 All user cancellations return to the main menu without applying the cancelled action. This includes declining install/repair, declining dependency installation, cancelling restore/uninstall/purge confirmations, cancelling update confirmation, and cancelling architecture or libtorrent selection. Invalid confirmation entries warn and re-prompt rather than exiting; the only normal way to end the session is to choose Exit. After an operation completes, the main menu is shown again.
-
+<br><br>
 ### Updater self-update
 
 Starting with v2.3, the script checks for a newer version of `qbtupd.sh` after verifying root privileges and the DietPi installation. This updates the updater script itself. Updating the qBittorrent executable remains a separate menu action with its own confirmations.
@@ -42,7 +48,7 @@ Starting with v2.3, the script checks for a newer version of `qbtupd.sh` after v
 - When running from a pipe or a non-writable path, it runs the validated download from a temporary file instead of replacing the original file.
 
 Copies older than v2.3 do not have this feature; download a newer release manually to start using it. No helper packages are installed without confirmation, and no package upgrades are requested.
-
+<br><br>
 ### Update workflow
 
 1. Shows the update safety notice and waits for explicit confirmation.
@@ -55,7 +61,7 @@ Copies older than v2.3 do not have this feature; download a newer release manual
 8. Stages the candidate in `/usr/bin` and creates a timestamped backup of the current executable. It then stops qBittorrent and saves the current `qBittorrent.conf` under `/var/backups/qbt-update-sh/` using the same backup identifier, pairing the config snapshot with that executable version.
 9. Atomically replaces the executable and starts the service. If replacement or startup fails, it attempts to restore the previous executable, pre-update configuration, and service state. The paired configuration snapshot is retained for a later restore.
 10. After a successful update, offers cleanup choices for older backups. The backup created for the current update is always retained.
-
+<br><br>
 ### Restore workflow
 
 1. Requires DietPi to report qBittorrent as installed. A leftover service file or executable backup alone is not treated as proof that the complete installation exists.
@@ -69,7 +75,7 @@ Copies older than v2.3 do not have this feature; download a newer release manual
 9. Retains the selected source executable backup, any new executable safety backup, and the configuration snapshots. Removing an older executable backup through the cleanup menu also removes its paired config snapshot; restore itself does not run that cleanup menu.
 
 Restoring an executable and its configuration does not roll back downloaded files or the full torrent session state. Configuration recovery is best-effort; retain the displayed configuration snapshot path if WebUI credentials or ports need to be recovered manually.
-
+<br><br>
 ### Uninstall workflow
 
 1. Offered only when DietPi confirms qBittorrent is installed.
@@ -78,7 +84,7 @@ Restoring an executable and its configuration does not roll back downloaded file
 4. Leaves the updater's timestamped executable backups untouched and checks DietPi's reported software state after uninstall.
 
 The uninstall action deliberately delegates software removal to DietPi rather than manually deleting package files or service definitions. The configuration snapshot protects settings such as the WebUI username, password hash and port, but it does not include downloaded payloads or the complete torrent session state. DietPi may remove qBittorrent's user/profile data as part of its own uninstall process.
-
+<br><br>
 ### Post-uninstall backup purging
 
 When qBittorrent is absent or incomplete (for example, after uninstalling), the menu can offer backup-purge actions alongside the DietPi install/repair option:
@@ -87,14 +93,14 @@ When qBittorrent is absent or incomplete (for example, after uninstalling), the 
 - **Purge config + binary backups:** Shown only when both config snapshots and `/usr/bin/qbittorrent-nox.*.bak` files exist. Runs the config backup purge confirmation first and then the binary backup purge confirmation separately so executable rollback binaries are not removed by accident.
 
 The updater does not publish releases or change release assets. The binary-update workflow does not intentionally modify existing qBittorrent settings. If qBittorrent was absent, the separately approved DietPi installation may create its initial configuration.
-
+<br><br>
 ## Requirements
 
 - DietPi Linux, APT (`apt-get`), and the expected `qbittorrent.service` systemd unit. The `systemctl` command must already be available.
 - Root privileges. When run as a non-root user, the script explains the requirement and exits; it does not automatically re-run itself through `sudo`.
 - The updater checks for every external helper command it uses. If commands are missing, it lists the required packages and asks for consent before running `apt-get update` and installing only those packages, with `--no-install-recommends --no-upgrade`. It verifies the commands again after installation. No package installation happens without an explicit yes.
 - An interactive terminal (the script reads confirmations and menu choices from `/dev/tty`), the DietPi software manager, and `systemctl`. The update workflow requires HTTPS access to GitHub; restoring a local backup does not require GitHub access. If helper packages are missing, installing them through APT may require network access.
-
+<br><br>
 ## Usage
 
 ### Option 1: download and run
@@ -114,10 +120,11 @@ Execute the current `main`-branch script directly from standard input:
 ```bash
 curl -fsSL https://github.com/TeraflopsBH/qbt-update-sh/releases/download/latest/qbtupd.sh | bash
 ```
-or alternative:
+or using an alternative raw github link:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/TeraflopsBH/qbt-update-sh/main/qbtupd.sh | sudo bash
 ```
+(In DietPi, root user is enabled and actively used by default, so `sudo` prefix usually is not required)
 
 The script reads interactive confirmations and menu selections from `/dev/tty`, not from standard input, so the pipe is not consumed by prompts. Run this only from an interactive terminal. As with any remote-script execution, inspect and trust the source before running it as root.
 
@@ -130,7 +137,7 @@ The script reads interactive confirmations and menu selections from `/dev/tty`, 
 ```bash
 sudo bash qbtupd.sh
 ```
-
+<br><br>
 ## Recovery notes
 
 - The main menu offers restore only when DietPi confirms qBittorrent is installed and backup files matching `/usr/bin/qbittorrent-nox.*.bak` exist. Only compatible backups that pass the executable checks are selectable.
