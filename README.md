@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/qbt-update-sh-logo.png" alt="qBitTorrent Updater" width="auto">
+</p>
+
 # qBitTorrent Updater (`qbt-update-sh`)
 
 > **Note:** This script currently covers `aarch64` and `x86_64` architectures, which the most nowadays DietPi installations use. I have no hosts based on the other architectures [userdocs/qbittorrent-nox-static](https://github.com/userdocs/qbittorrent-nox-static) covers in their releases, so I am not able to adapt and test the script functionality for them at the moment.
